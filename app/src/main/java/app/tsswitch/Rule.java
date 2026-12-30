@@ -20,10 +20,12 @@ final class Rule {
     private long downAt = Long.MIN_VALUE / 2, lateUntil = Long.MIN_VALUE / 2;
 
     /** Goes on from what was kept when the service last ran. */
-    Rule(boolean ours, boolean stuck, long now) {
+    Rule(boolean ours, boolean stuck, boolean waiting, long now) {
         this.ours = ours;
         this.stuck = stuck;
         if (ours) lateUntil = now + LATE_MS;
+        // Stopped while an answer was due: go on waiting for it, do not ask again.
+        if (waiting && ours) { sent = CONNECT; sentAt = now; asked = true; }
     }
 
     /**
@@ -38,7 +40,11 @@ final class Rule {
     /** One look at the world. Returns the command to send now, if any, and leaves what happened in event. */
     int step(long now, boolean want, boolean nowUp, boolean tailscaleInFront) {
         event = 0;
-        if (!started) { started = true; up = nowUp; if (nowUp) { stuck = false; } }
+        if (!started) {
+            started = true;
+            up = nowUp;
+            if (up) { stuck = false; sent = NONE; }
+        }
         else if (nowUp != up) {
             up = nowUp;
             took = now - sentAt;
@@ -96,5 +102,5 @@ final class Rule {
     void retry() { stuck = false; asked = false; }
 
     /** Is there something left to see through before the watching may stop? */
-    boolean busy() { return sent != NONE || up && ours && !closeFailed; }
+    boolean busy() { return sent != NONE || ours && !(up && closeFailed); }
 }

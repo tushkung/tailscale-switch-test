@@ -1,5 +1,6 @@
 package app.tsswitch;
 
+import android.app.KeyguardManager;
 import android.app.Notification;
 import android.app.NotificationChannel;
 import android.app.NotificationManager;
@@ -31,6 +32,7 @@ public class WatchService extends Service {
     private HandlerThread thread;
     private Handler h;
     private PowerManager power;
+    private KeyguardManager locks;
     private UsageStatsManager usage;
     private BroadcastReceiver events;
     private final Runnable tick = this::tick;
@@ -46,13 +48,14 @@ public class WatchService extends Service {
     @Override public void onCreate() {
         super.onCreate();
         power = getSystemService(PowerManager.class);
+        locks = getSystemService(KeyguardManager.class);
         usage = getSystemService(UsageStatsManager.class);
         thread = new HandlerThread("watch");
         thread.start();
         h = new Handler(thread.getLooper());
         since = System.currentTimeMillis() - 3 * 3600 * 1000L;
         offAt = SystemClock.elapsedRealtime();
-        rule = new Rule(Core.ours(this), Core.stuck(this), SystemClock.elapsedRealtime());
+        rule = new Rule(Core.ours(this), Core.stuck(this), Core.waiting(this), SystemClock.elapsedRealtime());
         events = new BroadcastReceiver() {
             @Override public void onReceive(Context c, Intent intent) {
                 if (Intent.ACTION_SCREEN_OFF.equals(intent.getAction())) offAt = SystemClock.elapsedRealtime();
@@ -111,7 +114,8 @@ public class WatchService extends Service {
             }
             since = now - 2000;
         } catch (RuntimeException e) {
-            // Without the permission nothing is known: the tunnel is then left as it is wanted with no app in front.
+            // Nothing is known now: better no app than the last one.
+            front = null;
         }
     }
 
@@ -135,15 +139,15 @@ public class WatchService extends Service {
         boolean on = Core.on(this), screen = power.isInteractive(), watch = Core.mayWatch(this);
         if (screen && watch) look();
         seen = front;
-        boolean chosen = watch && front != null && Core.apps(this).contains(front);
+        boolean chosen = watch && front != null && !locks.isKeyguardLocked() && Core.apps(this).contains(front);
         boolean night = Core.whileCharging(this), plugged = night && plugged(), rested = !screen && now - offAt >= OFF_MS;
-        boolean want = Rule.want(on, screen, chosen, night, plugged, rested) && Core.installed(this);
+        boolean want = Rule.want(on, screen, chosen, night, plugged, rested) && Core.installed(this) && !Core.other(this);
         if (again) { again = false; rule.retry(); }
 
-        boolean ours = rule.ours, stuck = rule.stuck;
+        boolean ours = rule.ours, stuck = rule.stuck, waiting = rule.sent == Rule.CONNECT;
         int act = rule.step(now, want, Core.vpn(this), screen && Core.TAILSCALE.equals(front));
         // Kept before the command goes out, so that a tunnel asked for is known as ours even if this is stopped now.
-        if (rule.ours != ours || rule.stuck != stuck) Core.keep(this, rule.ours, rule.stuck);
+        if (rule.ours != ours || rule.stuck != stuck || (rule.sent == Rule.CONNECT) != waiting) Core.keep(this, rule.ours, rule.stuck, rule.sent == Rule.CONNECT);
         if (act != Rule.NONE) Core.ask(this, act == Rule.CONNECT);
 
         switch (rule.event) {
@@ -182,7 +186,7 @@ public class WatchService extends Service {
             return;
         }
         if (rule.sent != Rule.NONE) soon(WAIT_MS);
-        else if (screen) soon(LOOK_MS);
+        else if (screen || !want && rule.busy()) soon(LOOK_MS);
         else if (night && plugged) soon(rested ? IDLE_MS : OFF_MS - (now - offAt) + 100);
         // Otherwise nothing is due until the screen comes on or the charger changes; those wake this up.
     }

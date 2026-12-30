@@ -3,7 +3,7 @@ package app.tsswitch;
 /** Runs without Android: javac with Rule.java, then java app.tsswitch.Check. */
 public class Check {
     static Rule r; static long now; static boolean up; static int connects, disconnects, noAnswer, notClosed;
-    static void fresh() { r = new Rule(false, false, 0); now = 1000000; up = false; connects = disconnects = noAnswer = notClosed = 0; r.step(now, false, up, false); }
+    static void fresh() { r = new Rule(false, false, false, 0); now = 1000000; up = false; connects = disconnects = noAnswer = notClosed = 0; r.step(now, false, up, false); }
     /** Time passes in looks of 250 ms. */
     static void pass(long ms, boolean want, boolean ts) {
         for (long end = now + ms; now < end; ) {
@@ -66,9 +66,18 @@ public class Check {
         fresh(); pass(500, true, false); up = true; pass(500, true, false); pass(60000, false, false);
         must(disconnects == 1 && notClosed == 1 && !r.busy(), "does not close: one command, one alarm");
 
-        r = new Rule(true, false, now); connects = disconnects = 0; up = true; pass(500, false, false);
+        r = new Rule(true, false, false, now); connects = disconnects = 0; up = true; pass(500, false, false);
         must(disconnects == 1, "restarted while its own tunnel was up: closes it");
-        r = new Rule(false, true, now); connects = 0; up = false; pass(60000, true, false);
+        r = new Rule(false, true, false, now); connects = 0; up = false; pass(60000, true, false);
         must(connects == 0, "restarted while stuck: still quiet");
+        r = new Rule(true, false, true, now); connects = noAnswer = 0; up = false; pass(60000, true, false);
+        must(connects == 0 && noAnswer == 1, "restarted while waiting: waits on, does not ask again");
+        r = new Rule(true, false, true, now); disconnects = 0; up = false; pass(5000, false, false); up = true; pass(500, false, false);
+        must(disconnects == 1, "restarted while waiting, came up after leaving: closed");
+
+        fresh(); pass(1000, true, false); pass(30000, false, false);
+        must(r.busy(), "after the alarm the watching goes on for a late answer");
+        pass(120000, false, false);
+        must(!r.busy(), "but not for ever");
     }
 }

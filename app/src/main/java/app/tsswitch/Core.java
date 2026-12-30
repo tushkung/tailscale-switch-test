@@ -5,6 +5,8 @@ import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
 import android.net.ConnectivityManager;
+import android.net.LinkAddress;
+import android.net.LinkProperties;
 import android.net.Network;
 import android.net.NetworkCapabilities;
 import android.os.Process;
@@ -31,7 +33,11 @@ final class Core {
     static boolean ours(Context c) { return prefs(c).getBoolean("ours", false); }
     /** Tailscale did not answer the last time it was asked. */
     static boolean stuck(Context c) { return prefs(c).getBoolean("stuck", false); }
-    static void keep(Context c, boolean ours, boolean stuck) { prefs(c).edit().putBoolean("ours", ours).putBoolean("stuck", stuck).commit(); }
+    /** A connect was sent and not answered yet. */
+    static boolean waiting(Context c) { return prefs(c).getBoolean("waiting", false); }
+    static void keep(Context c, boolean ours, boolean stuck, boolean waiting) {
+        prefs(c).edit().putBoolean("ours", ours).putBoolean("stuck", stuck).putBoolean("waiting", waiting).commit();
+    }
     static String log(Context c) { return prefs(c).getString("log", ""); }
 
     static synchronized void say(Context c, String line) {
@@ -54,14 +60,28 @@ final class Core {
         return ops != null && ops.unsafeCheckOpNoThrow(AppOpsManager.OPSTR_GET_USAGE_STATS, Process.myUid(), c.getPackageName()) == AppOpsManager.MODE_ALLOWED;
     }
 
-    /** Is a VPN up? This app is not sent through the tunnel, so it sees what any other app on the phone sees. */
+    /** Is Tailscale's tunnel up? */
+    static boolean vpn(Context c) { return any(c, true); }
+    /** Is another app's VPN up? Tailscale would push it out, so nothing is asked then. */
+    static boolean other(Context c) { return any(c, false); }
+
+    /** Tailscale's tunnel is the VPN with an address of its own range, 100.64.0.0/10. One not described yet counts as Tailscale's. */
+    private static boolean tailscale(LinkProperties link) {
+        if (link == null || link.getLinkAddresses().isEmpty()) return true;
+        for (LinkAddress a : link.getLinkAddresses()) {
+            byte[] b = a.getAddress().getAddress();
+            if (b.length == 4 && (b[0] & 0xff) == 100 && (b[1] & 0xc0) == 64) return true;
+        }
+        return false;
+    }
+
     @SuppressWarnings("deprecation")
-    static boolean vpn(Context c) {
+    private static boolean any(Context c, boolean tailscale) {
         ConnectivityManager m = c.getSystemService(ConnectivityManager.class);
         if (m == null) return false;
         for (Network n : m.getAllNetworks()) {
             NetworkCapabilities caps = m.getNetworkCapabilities(n);
-            if (caps != null && caps.hasTransport(NetworkCapabilities.TRANSPORT_VPN)) return true;
+            if (caps != null && caps.hasTransport(NetworkCapabilities.TRANSPORT_VPN) && tailscale(m.getLinkProperties(n)) == tailscale) return true;
         }
         return false;
     }

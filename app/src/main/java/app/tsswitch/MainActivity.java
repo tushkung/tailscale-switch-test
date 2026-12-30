@@ -187,10 +187,13 @@ public class MainActivity extends Activity {
         if (Core.on(this)) Core.start(this);
         apps();
         show();
-        state.postDelayed(new Runnable() {
-            @Override public void run() { if (Core.onChange != null) { show(); state.postDelayed(this, 1000); } }
-        }, 1000);
+        state.removeCallbacks(again1s);
+        state.postDelayed(again1s, 1000);
     }
 
-    @Override protected void onPause() { Core.onChange = null; super.onPause(); }
+    private final Runnable again1s = new Runnable() {
+        @Override public void run() { show(); state.postDelayed(this, 1000); }
+    };
+
+    @Override protected void onPause() { Core.onChange = null; state.removeCallbacks(again1s); super.onPause(); }
 }
