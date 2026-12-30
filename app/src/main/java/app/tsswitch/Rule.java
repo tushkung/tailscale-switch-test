@@ -23,7 +23,8 @@ final class Rule {
     Rule(boolean ours, boolean stuck, int due, long now) {
         this.ours = ours;
         this.stuck = stuck;
-        if (ours) lateUntil = now + LATE_MS;
+        // When the last command went out is not kept, so the longest wait is taken.
+        if (ours || stuck) lateUntil = now + LATE_MS;
         // Stopped while an answer was due: go on waiting for it, do not ask again.
         if (due != NONE) { sent = due; sentAt = now; asked = due == CONNECT; }
         downAt = now;
@@ -46,7 +47,6 @@ final class Rule {
             up = nowUp;
             if (up) stuck = false;
             if (sent == (up ? CONNECT : DISCONNECT)) sent = NONE;
-            if (!up && sent == NONE) ours = false;
         }
         else if (nowUp != up) {
             up = nowUp;

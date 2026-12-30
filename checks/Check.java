@@ -91,5 +91,11 @@ public class Check {
         must(r.stuck && r.retry(now) > 0 && r.stuck, "try again is refused while the old command may still take effect");
         pass(100000, true, false);
         must(r.retry(now) == 0 && !r.stuck, "and allowed after that");
+
+        fresh(); pass(30000, true, false);
+        r = new Rule(r.ours, r.stuck, r.sent, now); disconnects = connects = 0; pass(1000, false, false);
+        must(r.ours && r.retry(now) > 0, "killed 20 to 120 s after the command: still ours, still no retry");
+        up = true; pass(500, false, false);
+        must(disconnects == 1 && connects == 0, "and what comes up late is closed");
     }
 }

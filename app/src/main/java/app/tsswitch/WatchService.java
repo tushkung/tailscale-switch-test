@@ -150,14 +150,14 @@ public class WatchService extends Service {
         boolean chosen = watch && front != null && !locks.isKeyguardLocked() && Core.apps(this).contains(front);
         boolean night = Core.whileCharging(this), plugged = night && plugged(), rested = !screen && now - offAt >= OFF_MS;
         boolean want = Rule.want(on, screen, chosen, night, plugged, rested) && Core.installed(this) && tunnel != Core.OTHER_VPN;
+        boolean ours = rule.ours, stuck = rule.stuck;
+        int due = rule.sent;
         if (again) {
             again = false;
             long left = rule.retry(now);
             if (left > 0) Core.say(this, "คำสั่งเดิมอาจยังค้างอยู่ รออีก " + (left / 1000 + 1) + " วินาทีแล้วกดใหม่");
         }
 
-        boolean ours = rule.ours, stuck = rule.stuck;
-        int due = rule.sent;
         int act = rule.step(now, want, tunnel == Core.TAILSCALE_VPN, screen && Core.TAILSCALE.equals(front));
         // Kept before the command goes out, so that a tunnel asked for is known as ours even if this is stopped now.
         if (rule.ours != ours || rule.stuck != stuck || rule.sent != due) Core.keep(this, rule.ours, rule.stuck, rule.sent);
