@@ -1,31 +1,100 @@
 package app.tsswitch;
 
-/** The decisions, apart from Android, so they can be checked on their own. */
+/**
+ * The decisions, apart from Android, so they can be checked on their own (see checks/Check.java).
+ *
+ * One command, then wait. Tailscale is never asked again while an answer is due, never asked twice for the same
+ * visit to an app, and not asked at all after it failed to answer, until the tunnel is seen up or the person says so.
+ */
 final class Rule {
     static final int NONE = 0, CONNECT = 1, DISCONNECT = 2;
+    /** What step() found, for the log and the notification. */
+    static final int UP = 1, UP_NOT_OURS = 2, DOWN = 3, DOWN_NOT_OURS = 4, NO_ANSWER = 5, NOT_CLOSED = 6;
 
-    private Rule() { }
+    static final long ANSWER_MS = 20000, CLOSE_MS = 10000, LATE_MS = 120000, REST_MS = 3000;
+
+    boolean ours, stuck;
+    int sent = NONE, event;
+    long sentAt, took;
+    private boolean up, started, asked, closeFailed;
+    private long downAt = Long.MIN_VALUE / 2, lateUntil = Long.MIN_VALUE / 2;
+
+    /** Goes on from what was kept when the service last ran. */
+    Rule(boolean ours, boolean stuck, long now) {
+        this.ours = ours;
+        this.stuck = stuck;
+        if (ours) lateUntil = now + LATE_MS;
+    }
 
     /**
      * Should the tunnel be up now? With the screen on: only while a chosen app is in front. With it off: only when
-     * that was asked for, the phone is charging and the screen has been off for a while, so that backups can run.
+     * that was asked for, the phone is plugged in and the screen has been off for a while, so that backups can run.
      */
-    static boolean want(boolean on, boolean screenOn, boolean chosenInFront, boolean whileCharging, boolean charging, boolean restedOff) {
+    static boolean want(boolean on, boolean screenOn, boolean chosenInFront, boolean whilePlugged, boolean plugged, boolean restedOff) {
         if (!on) return false;
-        return screenOn ? chosenInFront : whileCharging && charging && restedOff;
+        return screenOn ? chosenInFront : whilePlugged && plugged && restedOff;
     }
 
-    /** What to ask of Tailscale. A tunnel that somebody else opened is never closed. */
-    static int act(boolean want, boolean up, boolean ours) {
-        if (want && !up) return CONNECT;
-        if (!want && up && ours) return DISCONNECT;
+    /** One look at the world. Returns the command to send now, if any, and leaves what happened in event. */
+    int step(long now, boolean want, boolean nowUp, boolean tailscaleInFront) {
+        event = 0;
+        if (!started) { started = true; up = nowUp; if (nowUp) { stuck = false; } }
+        else if (nowUp != up) {
+            up = nowUp;
+            took = now - sentAt;
+            if (up) {
+                // Ours if we asked and it is not the person doing it by hand in the Tailscale app, even if it came late.
+                boolean asPerson = tailscaleInFront;
+                ours = !asPerson && (sent == CONNECT || ours && now < lateUntil);
+                event = ours ? UP : UP_NOT_OURS;
+                stuck = false;
+            } else {
+                event = sent == DISCONNECT ? DOWN : DOWN_NOT_OURS;
+                ours = false;
+                downAt = now;
+            }
+            sent = NONE;
+            closeFailed = false;
+        }
+
+        if (sent == CONNECT && now - sentAt >= ANSWER_MS) {
+            sent = NONE;
+            stuck = true;
+            event = NO_ANSWER;
+        } else if (sent == DISCONNECT && now - sentAt >= CLOSE_MS) {
+            sent = NONE;
+            closeFailed = true;
+            event = NOT_CLOSED;
+        }
+        if (!up && ours && sent == NONE && now >= lateUntil) ours = false;
+
+        if (!want) asked = false;
+        else closeFailed = false;
+
+        if (sent != NONE) {
+            if (want && sent == CONNECT) asked = true;
+            return NONE;
+        }
+        if (want && !up && !asked && !stuck && now - downAt >= REST_MS) {
+            asked = true;
+            ours = true;
+            lateUntil = now + LATE_MS;
+            return send(CONNECT, now);
+        }
+        if (want && up) asked = true;
+        if (!want && up && ours && !closeFailed) return send(DISCONNECT, now);
         return NONE;
     }
 
-    /** Is the tunnel ours after this step? Ours from the moment we ask for it until it is down and unwanted. */
-    static boolean ours(boolean want, boolean up, boolean ours) {
-        if (want && !up) return true;
-        if (!up) return false;
-        return ours;
+    private int send(int what, long now) {
+        sent = what;
+        sentAt = now;
+        return what;
     }
+
+    /** The person says Tailscale works again. */
+    void retry() { stuck = false; asked = false; }
+
+    /** Is there something left to see through before the watching may stop? */
+    boolean busy() { return sent != NONE || up && ours && !closeFailed; }
 }

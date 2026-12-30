@@ -1,0 +1,74 @@
+package app.tsswitch;
+
+/** Runs without Android: javac with Rule.java, then java app.tsswitch.Check. */
+public class Check {
+    static Rule r; static long now; static boolean up; static int connects, disconnects, noAnswer, notClosed;
+    static void fresh() { r = new Rule(false, false, 0); now = 1000000; up = false; connects = disconnects = noAnswer = notClosed = 0; r.step(now, false, up, false); }
+    /** Time passes in looks of 250 ms. */
+    static void pass(long ms, boolean want, boolean ts) {
+        for (long end = now + ms; now < end; ) {
+            now += 250;
+            int a = r.step(now, want, up, ts);
+            if (a == Rule.CONNECT) connects++;
+            if (a == Rule.DISCONNECT) disconnects++;
+            if (r.event == Rule.NO_ANSWER) noAnswer++;
+            if (r.event == Rule.NOT_CLOSED) notClosed++;
+        }
+    }
+    static void must(boolean ok, String what) { if (!ok) throw new AssertionError(what); System.out.println("ok  " + what); }
+
+    public static void main(String[] x) {
+        must(!Rule.want(false, true, true, true, true, true), "switched off wants nothing");
+        must(Rule.want(true, true, true, false, false, false), "a chosen app in front wants the tunnel");
+        must(!Rule.want(true, true, false, true, true, true), "another app in front does not, even plugged in");
+        must(!Rule.want(true, false, true, true, true, false), "screen just turned off: not yet");
+        must(Rule.want(true, false, false, true, true, true), "screen off for a while and plugged in: yes");
+        must(!Rule.want(true, false, true, true, false, true), "screen off and not plugged in: no");
+
+        fresh(); pass(500, true, false); up = true; pass(60000, true, false);
+        must(connects == 1 && r.ours, "opens once and owns it");
+        pass(250, false, false);
+        must(disconnects == 1, "closes at once on leaving, for the bank apps");
+        up = false; pass(5000, false, false);
+        must(disconnects == 1 && !r.ours && !r.busy(), "closes once, then owns nothing");
+
+        fresh(); pass(600000, true, false);
+        must(connects == 1 && noAnswer == 1 && r.stuck, "no answer in 10 minutes: one command, one alarm");
+        for (int i = 0; i < 20; i++) { pass(5000, false, false); pass(5000, true, false); }
+        must(connects == 1, "stuck: no command however often the app is opened");
+        up = true; pass(500, false, true); up = false; pass(5000, false, true); pass(500, true, false);
+        must(connects == 2 && !r.stuck, "works again once the tunnel was seen up");
+
+        fresh(); pass(600000, true, false); pass(1000, false, false); r.retry(); pass(500, true, false);
+        must(connects == 2, "works again when the person says so");
+
+        fresh(); pass(1000, true, false); pass(2000, false, false); pass(1000, true, false); pass(2000, false, false);
+        must(connects == 1, "leaving and coming back while waiting sends nothing more");
+        up = true; pass(500, false, false);
+        must(disconnects == 1, "left before it came up: closed when it does");
+
+        fresh(); pass(1000, true, false); pass(40000, false, false); up = true; pass(500, false, false);
+        must(noAnswer == 1 && disconnects == 1, "came up late, after the alarm: still closed");
+
+        fresh(); pass(30000, true, false); pass(1000, false, true); up = true; pass(60000, false, false);
+        must(disconnects == 0 && !r.ours, "the person opened it by hand in Tailscale: left alone");
+
+        fresh(); up = true; pass(1000, false, false); pass(1000, true, false); pass(60000, false, false);
+        must(connects == 0 && disconnects == 0, "a tunnel that was already up is used and never closed");
+
+        fresh(); pass(500, true, false); up = true; pass(500, true, false); up = false; pass(60000, true, false);
+        must(connects == 1, "the person turned it off while in the app: not turned on again");
+
+        fresh();
+        for (int i = 0; i < 10; i++) { pass(500, true, false); up = r.sent == Rule.CONNECT || up; pass(250, true, false); pass(250, false, false); if (r.sent == Rule.DISCONNECT) up = false; pass(250, false, false); }
+        must(connects <= 5, "flicking between apps: at least 3 s of rest between a close and the next open (" + connects + " of 10)");
+
+        fresh(); pass(500, true, false); up = true; pass(500, true, false); pass(60000, false, false);
+        must(disconnects == 1 && notClosed == 1 && !r.busy(), "does not close: one command, one alarm");
+
+        r = new Rule(true, false, now); connects = disconnects = 0; up = true; pass(500, false, false);
+        must(disconnects == 1, "restarted while its own tunnel was up: closes it");
+        r = new Rule(false, true, now); connects = 0; up = false; pass(60000, true, false);
+        must(connects == 0, "restarted while stuck: still quiet");
+    }
+}

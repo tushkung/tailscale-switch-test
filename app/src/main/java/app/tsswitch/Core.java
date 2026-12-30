@@ -29,7 +29,9 @@ final class Core {
     static Set<String> apps(Context c) { return new HashSet<>(prefs(c).getStringSet("apps", new HashSet<>())); }
     static void apps(Context c, Set<String> apps) { prefs(c).edit().putStringSet("apps", new HashSet<>(apps)).apply(); }
     static boolean ours(Context c) { return prefs(c).getBoolean("ours", false); }
-    static void ours(Context c, boolean ours) { prefs(c).edit().putBoolean("ours", ours).commit(); }
+    /** Tailscale did not answer the last time it was asked. */
+    static boolean stuck(Context c) { return prefs(c).getBoolean("stuck", false); }
+    static void keep(Context c, boolean ours, boolean stuck) { prefs(c).edit().putBoolean("ours", ours).putBoolean("stuck", stuck).commit(); }
     static String log(Context c) { return prefs(c).getString("log", ""); }
 
     static synchronized void say(Context c, String line) {

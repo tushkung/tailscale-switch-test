@@ -9,6 +9,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-java@v4
         with: { distribution: temurin, java-version: 17 }
+      - run: javac -d /tmp/chk app/src/main/java/app/tsswitch/Rule.java checks/Check.java && java -cp /tmp/chk app.tsswitch.Check
       # One signing key for every build, so a new build installs over the last one.
       - uses: actions/cache@v4
         with: { path: ~/.android/debug.keystore, key: debug-keystore-v1 }

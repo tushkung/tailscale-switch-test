@@ -24,7 +24,7 @@ import java.util.Set;
 /** The one page: the switch, what is happening now, the apps to choose, and the last things that happened. */
 public class MainActivity extends Activity {
     private TextView state, log;
-    private Button grant;
+    private Button grant, again;
     private LinearLayout list;
     private boolean listed;
 
@@ -51,7 +51,7 @@ public class MainActivity extends Activity {
         page.addView(on);
 
         Switch charging = new Switch(this);
-        charging.setText("เปิดตอนจอปิดและชาร์จอยู่ด้วย (ให้สำรองรูปตอนกลางคืนได้)");
+        charging.setText("เปิดตอนจอปิดและเสียบชาร์จด้วย (ให้สำรองรูปตอนกลางคืนได้)");
         charging.setPadding(0, pad / 2, 0, pad / 2);
         charging.setChecked(Core.whileCharging(this));
         charging.setOnCheckedChangeListener((v, checked) -> {
@@ -70,13 +70,14 @@ public class MainActivity extends Activity {
         state.setPadding(0, pad / 2, 0, pad);
         page.addView(state);
 
-        page.addView(text("แอปที่เปิดแล้วให้ Tailscale เปิดตาม", 16, true));
-        list = new LinearLayout(this);
-        list.setOrientation(LinearLayout.VERTICAL);
-        page.addView(list);
+        again = new Button(this);
+        again.setText("Tailscale ใช้ได้แล้ว ลองใหม่");
+        again.setAllCaps(false);
+        again.setOnClickListener(v -> { WatchService.again = true; if (Core.on(this)) Core.start(this); });
+        page.addView(again);
 
         TextView head = text("ที่เกิดขึ้นล่าสุด", 16, true);
-        head.setPadding(0, pad, 0, 0);
+        head.setPadding(0, 0, 0, 0);
         page.addView(head);
         Button clear = new Button(this);
         clear.setText("ล้าง");
@@ -85,7 +86,13 @@ public class MainActivity extends Activity {
         page.addView(clear);
         log = text("", 13, false);
         log.setTextIsSelectable(true);
+        log.setPadding(0, 0, 0, pad);
         page.addView(log);
+
+        page.addView(text("แอปที่เปิดแล้วให้ Tailscale เปิดตาม", 16, true));
+        list = new LinearLayout(this);
+        list.setOrientation(LinearLayout.VERTICAL);
+        page.addView(list);
 
         ScrollView scroll = new ScrollView(this);
         scroll.addView(page);
@@ -95,6 +102,8 @@ public class MainActivity extends Activity {
             return WindowInsets.CONSUMED;
         });
         setContentView(scroll);
+        int light = android.view.WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS;
+        if (getWindow().getInsetsController() != null) getWindow().getInsetsController().setSystemBarsAppearance(light, light);
         if (checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED)
             requestPermissions(new String[] { android.Manifest.permission.POST_NOTIFICATIONS }, 1);
     }
@@ -163,8 +172,13 @@ public class MainActivity extends Activity {
         if (!watch) s.append("ยังไม่ได้ให้สิทธิ์ จึงยังไม่รู้ว่าแอปไหนอยู่บนจอ\n");
         s.append("VPN ตอนนี้: ").append(up ? (Core.ours(this) ? "เปิดอยู่ (เปิดจากที่นี่)" : "เปิดอยู่ (เปิดเอง ที่นี่จะไม่ปิดให้)") : "ปิดอยู่");
         if (Core.on(this) && watch && WatchService.seen != null) s.append("\nแอปล่าสุดที่อยู่บนจอ: ").append(Core.name(this, WatchService.seen));
+        if (Core.stuck(this)) s.append("\nTailscale ไม่ตอบครั้งล่าสุด จึงหยุดสั่งไว้ เปิดแอป Tailscale ดูก่อน");
         state.setText(s);
-        log.setText(Core.log(this));
+        boolean stuck = Core.stuck(this);
+        again.setVisibility(stuck && Core.on(this) ? View.VISIBLE : View.GONE);
+        // The last lines only: the apps are below.
+        String[] lines = Core.log(this).split("\n");
+        log.setText(String.join("\n", java.util.Arrays.copyOf(lines, Math.min(lines.length, 12))));
     }
 
     @Override protected void onResume() {

@@ -18,29 +18,27 @@ import android.os.HandlerThread;
 import android.os.IBinder;
 import android.os.PowerManager;
 import android.os.SystemClock;
-import java.util.Set;
 
 /**
  * Watches which app is in front while the screen is on, and asks Tailscale to connect or disconnect to match.
  * Everything here runs on one thread of its own.
  */
 public class WatchService extends Service {
-    private static final long LOOK_MS = 500, AGAIN_MS = 3000, IDLE_MS = 60000, REST_MS = 60000;
-    private static final int TRIES = 6;
+    private static final long LOOK_MS = 500, WAIT_MS = 200, IDLE_MS = 60000, OFF_MS = 60000;
+    /** The person pressed "try again". */
+    static volatile boolean again;
 
     private HandlerThread thread;
     private Handler h;
     private PowerManager power;
-    private BatteryManager battery;
     private UsageStatsManager usage;
     private BroadcastReceiver events;
     private final Runnable tick = this::tick;
 
     private String front;
-    private long frontAt, since, offAt, sentAt, askedAt;
-    private int asked = Rule.NONE, tries;
-    private Boolean wanted;
-    private boolean up, started;
+    private long frontAt, since, offAt;
+    private Rule rule;
+    private boolean started;
     private String shown = "";
 
     @Override public IBinder onBind(Intent intent) { return null; }
@@ -48,14 +46,13 @@ public class WatchService extends Service {
     @Override public void onCreate() {
         super.onCreate();
         power = getSystemService(PowerManager.class);
-        battery = getSystemService(BatteryManager.class);
         usage = getSystemService(UsageStatsManager.class);
         thread = new HandlerThread("watch");
         thread.start();
         h = new Handler(thread.getLooper());
         since = System.currentTimeMillis() - 3 * 3600 * 1000L;
         offAt = SystemClock.elapsedRealtime();
-        up = Core.vpn(this);
+        rule = new Rule(Core.ours(this), Core.stuck(this), SystemClock.elapsedRealtime());
         events = new BroadcastReceiver() {
             @Override public void onReceive(Context c, Intent intent) {
                 if (Intent.ACTION_SCREEN_OFF.equals(intent.getAction())) offAt = SystemClock.elapsedRealtime();
@@ -72,7 +69,9 @@ public class WatchService extends Service {
     }
 
     @Override public int onStartCommand(Intent intent, int flags, int startId) {
-        getSystemService(NotificationManager.class).createNotificationChannel(new NotificationChannel("watch", "TS Switch", NotificationManager.IMPORTANCE_MIN));
+        NotificationManager m = getSystemService(NotificationManager.class);
+        m.createNotificationChannel(new NotificationChannel("watch", "กำลังเฝ้าดู", NotificationManager.IMPORTANCE_MIN));
+        m.createNotificationChannel(new NotificationChannel("trouble", "Tailscale ไม่ตอบ", NotificationManager.IMPORTANCE_HIGH));
         startForeground(1, note("กำลังเฝ้าดู"), ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE);
         if (!started) { started = true; Core.say(this, "เริ่มเฝ้าดู"); }
         soon(0);
@@ -116,49 +115,59 @@ public class WatchService extends Service {
         }
     }
 
+    /** Plugged in, not "charging": a phone that rests at 80 % or is full is not charging, but is on its charger. */
+    private boolean plugged() {
+        Intent b = registerReceiver(null, new IntentFilter(Intent.ACTION_BATTERY_CHANGED));
+        return b != null && b.getIntExtra(BatteryManager.EXTRA_PLUGGED, 0) != 0;
+    }
+
+    /** Says it where it is seen; a tap opens Tailscale. */
+    private void trouble(String title, String text) {
+        Intent open = getPackageManager().getLaunchIntentForPackage(Core.TAILSCALE);
+        if (open == null) open = new Intent(this, MainActivity.class);
+        PendingIntent tap = PendingIntent.getActivity(this, 1, open, PendingIntent.FLAG_IMMUTABLE);
+        getSystemService(NotificationManager.class).notify(2, new Notification.Builder(this, "trouble").setSmallIcon(android.R.drawable.stat_notify_error)
+                .setContentTitle(title).setContentText(text).setStyle(new Notification.BigTextStyle().bigText(text)).setContentIntent(tap).setAutoCancel(true).build());
+    }
+
     private void tick() {
         long now = SystemClock.elapsedRealtime();
         boolean on = Core.on(this), screen = power.isInteractive(), watch = Core.mayWatch(this);
         if (screen && watch) look();
         seen = front;
-        Set<String> apps = Core.apps(this);
-        boolean chosen = watch && front != null && apps.contains(front);
-        boolean charging = battery.isCharging(), rested = !screen && now - offAt >= REST_MS;
-        boolean want = Rule.want(on, screen, chosen, Core.whileCharging(this), charging, rested);
+        boolean chosen = watch && front != null && Core.apps(this).contains(front);
+        boolean night = Core.whileCharging(this), plugged = night && plugged(), rested = !screen && now - offAt >= OFF_MS;
+        boolean want = Rule.want(on, screen, chosen, night, plugged, rested) && Core.installed(this);
+        if (again) { again = false; rule.retry(); }
 
-        boolean nowUp = Core.vpn(this);
-        if (nowUp != up) {
-            up = nowUp;
-            if (asked == (up ? Rule.CONNECT : Rule.DISCONNECT)) Core.say(this, (up ? "VPN ขึ้นใน " : "VPN ปิดใน ") + (now - askedAt) + " ms");
-            else Core.say(this, up ? "VPN ขึ้น (ไม่ได้สั่งจากที่นี่)" : "VPN ปิด (ไม่ได้สั่งจากที่นี่)");
-        }
-        boolean ours = Core.ours(this);
-        int act = Rule.act(want, up, ours);
-        boolean next = Rule.ours(want, up, ours);
-        if (next != ours) Core.ours(this, next);
+        boolean ours = rule.ours, stuck = rule.stuck;
+        int act = rule.step(now, want, Core.vpn(this), screen && Core.TAILSCALE.equals(front));
+        // Kept before the command goes out, so that a tunnel asked for is known as ours even if this is stopped now.
+        if (rule.ours != ours || rule.stuck != stuck) Core.keep(this, rule.ours, rule.stuck);
+        if (act != Rule.NONE) Core.ask(this, act == Rule.CONNECT);
 
-        if (wanted == null || wanted != want) {
-            wanted = want;
-            String why = want ? (screen ? Core.name(this, front) + " อยู่บนจอ" : "จอปิดและชาร์จอยู่")
-                    : !on ? "ปิดสวิตช์แล้ว" : screen ? "ไม่ได้ใช้แอปที่เลือก (" + Core.name(this, front) + ")" : "จอปิดและไม่ได้ชาร์จ";
-            if (act != Rule.NONE) Core.say(this, (want ? "สั่งเปิด: " : "สั่งปิด: ") + why);
-            else if (!want && up) Core.say(this, "ไม่ปิด VPN เพราะไม่ได้เปิดจากที่นี่: " + why);
+        switch (rule.event) {
+            case Rule.UP: Core.say(this, "VPN ขึ้นใน " + rule.took + " ms"); break;
+            case Rule.UP_NOT_OURS: Core.say(this, "VPN ขึ้น (เปิดเอง ที่นี่จะไม่ปิดให้)"); break;
+            case Rule.DOWN: Core.say(this, "VPN ปิดใน " + rule.took + " ms"); break;
+            case Rule.DOWN_NOT_OURS: Core.say(this, "VPN ปิด (ไม่ได้สั่งจากที่นี่)"); break;
+            case Rule.NO_ANSWER:
+                Core.say(this, "Tailscale ไม่ตอบใน 20 วินาที หยุดสั่งแล้ว");
+                trouble("Tailscale ไม่ตอบ", "แตะเพื่อเปิด Tailscale ถ้าค้างที่ Starting ให้ออกจากระบบแล้วเข้าใหม่ TS Switch จะไม่สั่งซ้ำจนกว่า VPN จะขึ้นอีกครั้ง");
+                break;
+            case Rule.NOT_CLOSED:
+                Core.say(this, "VPN ไม่ปิดใน 10 วินาที");
+                trouble("Tailscale ยังไม่ปิด", "แตะเพื่อเปิด Tailscale แล้วปิดเองก่อนเข้าแอปธนาคาร");
+                break;
+            default: break;
         }
-        if (act == Rule.NONE) {
-            asked = Rule.NONE;
-            tries = 0;
-        } else {
-            if (act != asked) { asked = act; tries = 0; askedAt = now; sentAt = 0; }
-            if (!Core.installed(this)) {
-                if (tries++ == 0) Core.say(this, "ไม่พบแอป Tailscale");
-            } else if (tries < TRIES && now - sentAt >= AGAIN_MS) {
-                Core.ask(this, act == Rule.CONNECT);
-                sentAt = now;
-                if (++tries == TRIES) Core.say(this, "สั่งแล้ว " + TRIES + " ครั้ง VPN ยังไม่" + (act == Rule.CONNECT ? "ขึ้น" : "ปิด") + " ลองเปิดแอป Tailscale ดู");
-            }
-        }
+        if (rule.event == Rule.UP || rule.event == Rule.UP_NOT_OURS || rule.event == Rule.DOWN || rule.event == Rule.DOWN_NOT_OURS)
+            getSystemService(NotificationManager.class).cancel(2);
+        if (act == Rule.CONNECT) Core.say(this, "สั่งเปิด: " + (screen ? Core.name(this, front) + " อยู่บนจอ" : "จอปิดและเสียบชาร์จอยู่"));
+        if (act == Rule.DISCONNECT) Core.say(this, "สั่งปิด: " + (!on ? "ปิดสวิตช์แล้ว" : screen ? "ไม่ได้ใช้แอปที่เลือก (" + Core.name(this, front) + ")" : "จอปิด"));
 
-        String text = !watch ? "ยังไม่ได้ให้สิทธิ์ดูแอปที่อยู่บนจอ" : up ? (next ? "VPN เปิดอยู่ (เปิดจากที่นี่)" : "VPN เปิดอยู่ (เปิดเอง)") : "VPN ปิดอยู่";
+        boolean up = Core.vpn(this);
+        String text = !watch ? "ยังไม่ได้ให้สิทธิ์ดูแอปที่อยู่บนจอ" : rule.stuck ? "Tailscale ไม่ตอบ หยุดสั่งไว้" : up ? (rule.ours ? "VPN เปิดอยู่ (เปิดจากที่นี่)" : "VPN เปิดอยู่ (เปิดเอง)") : "VPN ปิดอยู่";
         if (!text.equals(shown)) {
             shown = text;
             getSystemService(NotificationManager.class).notify(1, note(text));
@@ -166,15 +175,15 @@ public class WatchService extends Service {
             if (r != null) r.run();
         }
 
-        if (!on && act == Rule.NONE) {
+        if (!on && !rule.busy()) {
             Core.say(this, "หยุดเฝ้าดู");
             stopForeground(STOP_FOREGROUND_REMOVE);
             stopSelf();
             return;
         }
-        if (screen) soon(LOOK_MS);
-        else if (act != Rule.NONE && tries < TRIES) soon(AGAIN_MS);
-        else if (Core.whileCharging(this) && charging) soon(rested ? IDLE_MS : REST_MS - (now - offAt) + 100);
+        if (rule.sent != Rule.NONE) soon(WAIT_MS);
+        else if (screen) soon(LOOK_MS);
+        else if (night && plugged) soon(rested ? IDLE_MS : OFF_MS - (now - offAt) + 100);
         // Otherwise nothing is due until the screen comes on or the charger changes; those wake this up.
     }
 
