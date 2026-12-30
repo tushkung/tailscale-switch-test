@@ -44,8 +44,7 @@ final class Rule {
             took = now - sentAt;
             if (up) {
                 // Ours if we asked and it is not the person doing it by hand in the Tailscale app, even if it came late.
-                boolean asPerson = tailscaleInFront;
-                ours = !asPerson && (sent == CONNECT || ours && now < lateUntil);
+                ours = ours && !tailscaleInFront && (sent == CONNECT || now < lateUntil);
                 event = ours ? UP : UP_NOT_OURS;
                 stuck = false;
             } else {
@@ -66,7 +65,8 @@ final class Rule {
             closeFailed = true;
             event = NOT_CLOSED;
         }
-        if (!up && ours && sent == NONE && now >= lateUntil) ours = false;
+        // Once the person is in the Tailscale app, what comes up next is theirs.
+        if (!up && ours && (tailscaleInFront || sent == NONE && now >= lateUntil)) ours = false;
 
         if (!want) asked = false;
         else closeFailed = false;
