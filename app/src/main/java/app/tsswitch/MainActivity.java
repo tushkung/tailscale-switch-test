@@ -1,0 +1,182 @@
+package app.tsswitch;
+
+import android.app.Activity;
+import android.content.Intent;
+import android.content.pm.PackageManager;
+import android.content.pm.ResolveInfo;
+import android.graphics.Insets;
+import android.graphics.Typeface;
+import android.os.Bundle;
+import android.provider.Settings;
+import android.view.View;
+import android.view.WindowInsets;
+import android.widget.Button;
+import android.widget.CheckBox;
+import android.widget.LinearLayout;
+import android.widget.ScrollView;
+import android.widget.Switch;
+import android.widget.TextView;
+import java.util.ArrayList;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Set;
+
+/** The one page: the switch, what is happening now, the apps to choose, and the last things that happened. */
+public class MainActivity extends Activity {
+    private TextView state, log;
+    private Button grant;
+    private LinearLayout list;
+    private boolean listed;
+
+    @Override protected void onCreate(Bundle saved) {
+        super.onCreate(saved);
+        int pad = (int) (16 * getResources().getDisplayMetrics().density);
+        LinearLayout page = new LinearLayout(this);
+        page.setOrientation(LinearLayout.VERTICAL);
+        page.setPadding(pad, pad, pad, pad);
+
+        page.addView(text("TS Switch", 24, true));
+        page.addView(text("เปิด Tailscale เฉพาะตอนใช้แอปที่เลือก ออกจากแอปแล้วปิดให้", 14, false));
+
+        Switch on = new Switch(this);
+        on.setText("ทำงาน");
+        on.setTextSize(18);
+        on.setPadding(0, pad, 0, pad / 2);
+        on.setChecked(Core.on(this));
+        on.setOnCheckedChangeListener((v, checked) -> {
+            Core.prefs(this).edit().putBoolean("on", checked).commit();
+            if (checked || WatchService.seen != null || Core.ours(this)) Core.start(this);
+            show();
+        });
+        page.addView(on);
+
+        Switch charging = new Switch(this);
+        charging.setText("เปิดตอนจอปิดและชาร์จอยู่ด้วย (ให้สำรองรูปตอนกลางคืนได้)");
+        charging.setPadding(0, pad / 2, 0, pad / 2);
+        charging.setChecked(Core.whileCharging(this));
+        charging.setOnCheckedChangeListener((v, checked) -> {
+            Core.prefs(this).edit().putBoolean("charging", checked).commit();
+            if (Core.on(this)) Core.start(this);
+        });
+        page.addView(charging);
+
+        grant = new Button(this);
+        grant.setText("ให้สิทธิ์ดูว่าแอปไหนอยู่บนจอ (ต้องทำ 1 ครั้ง)");
+        grant.setAllCaps(false);
+        grant.setOnClickListener(v -> startActivity(new Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS)));
+        page.addView(grant);
+
+        state = text("", 15, false);
+        state.setPadding(0, pad / 2, 0, pad);
+        page.addView(state);
+
+        page.addView(text("แอปที่เปิดแล้วให้ Tailscale เปิดตาม", 16, true));
+        list = new LinearLayout(this);
+        list.setOrientation(LinearLayout.VERTICAL);
+        page.addView(list);
+
+        TextView head = text("ที่เกิดขึ้นล่าสุด", 16, true);
+        head.setPadding(0, pad, 0, 0);
+        page.addView(head);
+        Button clear = new Button(this);
+        clear.setText("ล้าง");
+        clear.setAllCaps(false);
+        clear.setOnClickListener(v -> { Core.prefs(this).edit().remove("log").apply(); show(); });
+        page.addView(clear);
+        log = text("", 13, false);
+        log.setTextIsSelectable(true);
+        page.addView(log);
+
+        ScrollView scroll = new ScrollView(this);
+        scroll.addView(page);
+        scroll.setOnApplyWindowInsetsListener((v, in) -> {
+            Insets bars = in.getInsets(WindowInsets.Type.systemBars() | WindowInsets.Type.displayCutout());
+            v.setPadding(bars.left, bars.top, bars.right, bars.bottom);
+            return WindowInsets.CONSUMED;
+        });
+        setContentView(scroll);
+        if (checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED)
+            requestPermissions(new String[] { android.Manifest.permission.POST_NOTIFICATIONS }, 1);
+    }
+
+    private TextView text(String words, int size, boolean bold) {
+        TextView t = new TextView(this);
+        t.setText(words);
+        t.setTextSize(size);
+        if (bold) t.setTypeface(Typeface.DEFAULT_BOLD);
+        return t;
+    }
+
+    /** Every app with an icon on the home screen: the chosen first, then Synology's, then the rest by name. */
+    private void apps() {
+        if (listed) return;
+        listed = true;
+        new Thread(() -> {
+            PackageManager pm = getPackageManager();
+            List<ResolveInfo> found = pm.queryIntentActivities(new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER), 0);
+            List<String[]> rows = new ArrayList<>();
+            Set<String> had = new HashSet<>();
+            for (ResolveInfo r : found) {
+                String pkg = r.activityInfo.packageName;
+                if (pkg.equals(getPackageName()) || pkg.equals(Core.TAILSCALE) || !had.add(pkg)) continue;
+                rows.add(new String[] { pkg, String.valueOf(r.loadLabel(pm)) });
+            }
+            if (!Core.chosenOnce(this)) {
+                Set<String> first = new HashSet<>();
+                for (String[] r : rows) {
+                    String name = r[1].toLowerCase();
+                    if (r[0].startsWith("com.synology.") && (name.contains("photos") || name.contains("drive"))) first.add(r[0]);
+                }
+                Core.apps(this, first);
+            }
+            Set<String> chosen = Core.apps(this);
+            rows.sort((a, b) -> {
+                int x = rank(a[0], chosen), y = rank(b[0], chosen);
+                return x != y ? x - y : a[1].compareToIgnoreCase(b[1]);
+            });
+            runOnUiThread(() -> {
+                list.removeAllViews();
+                for (String[] r : rows) {
+                    CheckBox box = new CheckBox(this);
+                    box.setText(r[1]);
+                    box.setChecked(chosen.contains(r[0]));
+                    box.setOnCheckedChangeListener((v, checked) -> {
+                        Set<String> now = Core.apps(this);
+                        if (checked) now.add(r[0]); else now.remove(r[0]);
+                        Core.apps(this, now);
+                    });
+                    list.addView(box);
+                }
+            });
+        }).start();
+    }
+
+    private static int rank(String pkg, Set<String> chosen) {
+        return chosen.contains(pkg) ? 0 : pkg.startsWith("com.synology.") ? 1 : 2;
+    }
+
+    private void show() {
+        boolean watch = Core.mayWatch(this), up = Core.vpn(this);
+        grant.setVisibility(watch ? View.GONE : View.VISIBLE);
+        StringBuilder s = new StringBuilder();
+        if (!Core.installed(this)) s.append("ไม่พบแอป Tailscale ในเครื่อง\n");
+        if (!watch) s.append("ยังไม่ได้ให้สิทธิ์ จึงยังไม่รู้ว่าแอปไหนอยู่บนจอ\n");
+        s.append("VPN ตอนนี้: ").append(up ? (Core.ours(this) ? "เปิดอยู่ (เปิดจากที่นี่)" : "เปิดอยู่ (เปิดเอง ที่นี่จะไม่ปิดให้)") : "ปิดอยู่");
+        if (Core.on(this) && watch && WatchService.seen != null) s.append("\nแอปล่าสุดที่อยู่บนจอ: ").append(Core.name(this, WatchService.seen));
+        state.setText(s);
+        log.setText(Core.log(this));
+    }
+
+    @Override protected void onResume() {
+        super.onResume();
+        Core.onChange = () -> runOnUiThread(this::show);
+        if (Core.on(this)) Core.start(this);
+        apps();
+        show();
+        state.postDelayed(new Runnable() {
+            @Override public void run() { if (Core.onChange != null) { show(); state.postDelayed(this, 1000); } }
+        }, 1000);
+    }
+
+    @Override protected void onPause() { Core.onChange = null; super.onPause(); }
+}
