@@ -20,12 +20,13 @@ final class Rule {
     private long downAt = Long.MIN_VALUE / 2, lateUntil = Long.MIN_VALUE / 2;
 
     /** Goes on from what was kept when the service last ran. */
-    Rule(boolean ours, boolean stuck, boolean waiting, long now) {
+    Rule(boolean ours, boolean stuck, int due, long now) {
         this.ours = ours;
         this.stuck = stuck;
         if (ours) lateUntil = now + LATE_MS;
         // Stopped while an answer was due: go on waiting for it, do not ask again.
-        if (waiting && ours) { sent = CONNECT; sentAt = now; asked = true; }
+        if (due != NONE) { sent = due; sentAt = now; asked = due == CONNECT; }
+        downAt = now;
     }
 
     /**
@@ -43,7 +44,9 @@ final class Rule {
         if (!started) {
             started = true;
             up = nowUp;
-            if (up) { stuck = false; sent = NONE; }
+            if (up) stuck = false;
+            if (sent == (up ? CONNECT : DISCONNECT)) sent = NONE;
+            if (!up && sent == NONE) ours = false;
         }
         else if (nowUp != up) {
             up = nowUp;
@@ -98,8 +101,13 @@ final class Rule {
         return what;
     }
 
-    /** The person says Tailscale works again. */
-    void retry() { stuck = false; asked = false; }
+    /** The person says Tailscale works again. Not before the last command can no longer take effect: returns the wait left. */
+    long retry(long now) {
+        if (stuck && now < lateUntil) return lateUntil - now;
+        stuck = false;
+        asked = false;
+        return 0;
+    }
 
     /** Is there something left to see through before the watching may stop? */
     boolean busy() { return sent != NONE || ours && !(up && closeFailed); }

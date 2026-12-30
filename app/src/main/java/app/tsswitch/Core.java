@@ -33,10 +33,10 @@ final class Core {
     static boolean ours(Context c) { return prefs(c).getBoolean("ours", false); }
     /** Tailscale did not answer the last time it was asked. */
     static boolean stuck(Context c) { return prefs(c).getBoolean("stuck", false); }
-    /** A connect was sent and not answered yet. */
-    static boolean waiting(Context c) { return prefs(c).getBoolean("waiting", false); }
-    static void keep(Context c, boolean ours, boolean stuck, boolean waiting) {
-        prefs(c).edit().putBoolean("ours", ours).putBoolean("stuck", stuck).putBoolean("waiting", waiting).commit();
+    /** The command that was sent and not answered yet. */
+    static int due(Context c) { return prefs(c).getInt("due", Rule.NONE); }
+    static void keep(Context c, boolean ours, boolean stuck, int due) {
+        prefs(c).edit().putBoolean("ours", ours).putBoolean("stuck", stuck).putInt("due", due).commit();
     }
     static String log(Context c) { return prefs(c).getString("log", ""); }
 
@@ -60,30 +60,28 @@ final class Core {
         return ops != null && ops.unsafeCheckOpNoThrow(AppOpsManager.OPSTR_GET_USAGE_STATS, Process.myUid(), c.getPackageName()) == AppOpsManager.MODE_ALLOWED;
     }
 
-    /** Is Tailscale's tunnel up? */
-    static boolean vpn(Context c) { return any(c, true); }
-    /** Is another app's VPN up? Tailscale would push it out, so nothing is asked then. */
-    static boolean other(Context c) { return any(c, false); }
+    static final int NO_VPN = 0, TAILSCALE_VPN = 1, OTHER_VPN = 2, UNKNOWN_VPN = 3;
 
-    /** Tailscale's tunnel is the VPN with an address of its own range, 100.64.0.0/10. One not described yet counts as Tailscale's. */
-    private static boolean tailscale(LinkProperties link) {
-        if (link == null || link.getLinkAddresses().isEmpty()) return true;
-        for (LinkAddress a : link.getLinkAddresses()) {
-            byte[] b = a.getAddress().getAddress();
-            if (b.length == 4 && (b[0] & 0xff) == 100 && (b[1] & 0xc0) == 64) return true;
-        }
-        return false;
-    }
+    static boolean vpn(Context c) { return tunnel(c) == TAILSCALE_VPN; }
 
+    /** Whose VPN is up? Tailscale's is the one with an address of 100.64.0.0/10. One without an address yet is not known. */
     @SuppressWarnings("deprecation")
-    private static boolean any(Context c, boolean tailscale) {
+    static int tunnel(Context c) {
         ConnectivityManager m = c.getSystemService(ConnectivityManager.class);
-        if (m == null) return false;
+        if (m == null) return UNKNOWN_VPN;
+        int found = NO_VPN;
         for (Network n : m.getAllNetworks()) {
             NetworkCapabilities caps = m.getNetworkCapabilities(n);
-            if (caps != null && caps.hasTransport(NetworkCapabilities.TRANSPORT_VPN) && tailscale(m.getLinkProperties(n)) == tailscale) return true;
+            if (caps == null || !caps.hasTransport(NetworkCapabilities.TRANSPORT_VPN)) continue;
+            LinkProperties link = m.getLinkProperties(n);
+            if (link == null || link.getLinkAddresses().isEmpty()) { if (found == NO_VPN) found = UNKNOWN_VPN; continue; }
+            for (LinkAddress a : link.getLinkAddresses()) {
+                byte[] b = a.getAddress().getAddress();
+                if (b.length == 4 && (b[0] & 0xff) == 100 && (b[1] & 0xc0) == 64) return TAILSCALE_VPN;
+            }
+            found = OTHER_VPN;
         }
-        return false;
+        return found;
     }
 
     static void ask(Context c, boolean connect) {

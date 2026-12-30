@@ -38,7 +38,7 @@ public class WatchService extends Service {
     private final Runnable tick = this::tick;
 
     private String front;
-    private long frontAt, since, offAt;
+    private long frontAt, since, offAt, unknownAt;
     private Rule rule;
     private boolean started;
     private String shown = "";
@@ -55,7 +55,7 @@ public class WatchService extends Service {
         h = new Handler(thread.getLooper());
         since = System.currentTimeMillis() - 3 * 3600 * 1000L;
         offAt = SystemClock.elapsedRealtime();
-        rule = new Rule(Core.ours(this), Core.stuck(this), Core.waiting(this), SystemClock.elapsedRealtime());
+        rule = new Rule(Core.ours(this), Core.stuck(this), Core.due(this), SystemClock.elapsedRealtime());
         events = new BroadcastReceiver() {
             @Override public void onReceive(Context c, Intent intent) {
                 if (Intent.ACTION_SCREEN_OFF.equals(intent.getAction())) offAt = SystemClock.elapsedRealtime();
@@ -102,7 +102,7 @@ public class WatchService extends Service {
         long now = System.currentTimeMillis();
         try {
             UsageEvents all = usage.queryEvents(since, now + 1000);
-            if (all == null) return;
+            if (all == null) { front = null; return; }
             UsageEvents.Event e = new UsageEvents.Event();
             while (all.hasNextEvent()) {
                 all.getNextEvent(e);
@@ -136,18 +136,31 @@ public class WatchService extends Service {
 
     private void tick() {
         long now = SystemClock.elapsedRealtime();
+        int tunnel = Core.tunnel(this);
+        // A VPN that is just coming up has no address yet: wait to see whose it is, but not for ever.
+        if (tunnel != Core.UNKNOWN_VPN) unknownAt = 0;
+        else if (unknownAt == 0) unknownAt = now;
+        if (tunnel == Core.UNKNOWN_VPN) {
+            if (now - unknownAt < 5000) { soon(WAIT_MS); return; }
+            tunnel = Core.OTHER_VPN;
+        }
         boolean on = Core.on(this), screen = power.isInteractive(), watch = Core.mayWatch(this);
         if (screen && watch) look();
         seen = front;
         boolean chosen = watch && front != null && !locks.isKeyguardLocked() && Core.apps(this).contains(front);
         boolean night = Core.whileCharging(this), plugged = night && plugged(), rested = !screen && now - offAt >= OFF_MS;
-        boolean want = Rule.want(on, screen, chosen, night, plugged, rested) && Core.installed(this) && !Core.other(this);
-        if (again) { again = false; rule.retry(); }
+        boolean want = Rule.want(on, screen, chosen, night, plugged, rested) && Core.installed(this) && tunnel != Core.OTHER_VPN;
+        if (again) {
+            again = false;
+            long left = rule.retry(now);
+            if (left > 0) Core.say(this, "คำสั่งเดิมอาจยังค้างอยู่ รออีก " + (left / 1000 + 1) + " วินาทีแล้วกดใหม่");
+        }
 
-        boolean ours = rule.ours, stuck = rule.stuck, waiting = rule.sent == Rule.CONNECT;
-        int act = rule.step(now, want, Core.vpn(this), screen && Core.TAILSCALE.equals(front));
+        boolean ours = rule.ours, stuck = rule.stuck;
+        int due = rule.sent;
+        int act = rule.step(now, want, tunnel == Core.TAILSCALE_VPN, screen && Core.TAILSCALE.equals(front));
         // Kept before the command goes out, so that a tunnel asked for is known as ours even if this is stopped now.
-        if (rule.ours != ours || rule.stuck != stuck || (rule.sent == Rule.CONNECT) != waiting) Core.keep(this, rule.ours, rule.stuck, rule.sent == Rule.CONNECT);
+        if (rule.ours != ours || rule.stuck != stuck || rule.sent != due) Core.keep(this, rule.ours, rule.stuck, rule.sent);
         if (act != Rule.NONE) Core.ask(this, act == Rule.CONNECT);
 
         switch (rule.event) {
@@ -170,7 +183,7 @@ public class WatchService extends Service {
         if (act == Rule.CONNECT) Core.say(this, "สั่งเปิด: " + (screen ? Core.name(this, front) + " อยู่บนจอ" : "จอปิดและเสียบชาร์จอยู่"));
         if (act == Rule.DISCONNECT) Core.say(this, "สั่งปิด: " + (!on ? "ปิดสวิตช์แล้ว" : screen ? "ไม่ได้ใช้แอปที่เลือก (" + Core.name(this, front) + ")" : "จอปิด"));
 
-        boolean up = Core.vpn(this);
+        boolean up = tunnel == Core.TAILSCALE_VPN;
         String text = !watch ? "ยังไม่ได้ให้สิทธิ์ดูแอปที่อยู่บนจอ" : rule.stuck ? "Tailscale ไม่ตอบ หยุดสั่งไว้" : up ? (rule.ours ? "VPN เปิดอยู่ (เปิดจากที่นี่)" : "VPN เปิดอยู่ (เปิดเอง)") : "VPN ปิดอยู่";
         if (!text.equals(shown)) {
             shown = text;
