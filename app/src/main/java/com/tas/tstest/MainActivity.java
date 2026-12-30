@@ -19,7 +19,7 @@ public class MainActivity extends Activity {
         int pad = (int) (16 * getResources().getDisplayMetrics().density);
         LinearLayout page = new LinearLayout(this);
         page.setOrientation(LinearLayout.VERTICAL);
-        page.setPadding(pad, pad * 3, pad, pad);
+        page.setPadding(pad, pad, pad, pad);
         state = new TextView(this);
         state.setTextSize(18);
         page.addView(state);
@@ -44,6 +44,7 @@ public class MainActivity extends Activity {
         page.addView(log);
         ScrollView scroll = new ScrollView(this);
         scroll.addView(page);
+        scroll.setFitsSystemWindows(true);
         setContentView(scroll);
         if (checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED)
             requestPermissions(new String[] { android.Manifest.permission.POST_NOTIFICATIONS }, 1);
