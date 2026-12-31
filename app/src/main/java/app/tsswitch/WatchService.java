@@ -152,7 +152,7 @@ public class WatchService extends Service {
         boolean want = Rule.want(on, screen, chosen, night, plugged, rested) && Core.installed(this) && tunnel != Core.OTHER_VPN;
         boolean ours = rule.ours, stuck = rule.stuck;
         int due = rule.sent;
-        boolean barred = on && watch && screen && front != null && Core.barred(this).contains(front);
+        boolean barred = on && watch && screen && !locks.isKeyguardLocked() && front != null && Core.barred(this).contains(front);
         if (again) {
             again = false;
             long left = rule.retry(now);
@@ -202,7 +202,8 @@ public class WatchService extends Service {
             return;
         }
         if (rule.sent != Rule.NONE) soon(WAIT_MS);
-        else if (screen || !want && rule.busy()) soon(up ? WAIT_MS : LOOK_MS);
+        // Also at night, when the tunnel just went down by itself: is it only blinking?
+        else if (screen || rule.busy() && (!want || !up)) soon(up ? WAIT_MS : LOOK_MS);
         else if (night && plugged) soon(rested ? IDLE_MS : OFF_MS - (now - offAt) + 100);
         // Otherwise nothing is due until the screen comes on or the charger changes; those wake this up.
     }

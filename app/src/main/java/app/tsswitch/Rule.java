@@ -103,7 +103,7 @@ final class Rule {
             return send(CONNECT, now);
         }
         if (want && up) asked = true;
-        if (!want && up && ours && !closeFailed) return send(DISCONNECT, now);
+        if (!want && up && ours && !closeFailed && !barred) return send(DISCONNECT, now);
         // A tunnel that something keeps opening again is not fought over for ever.
         if (barred && up && !closeFailed && barredCloses < 3) { barredCloses++; return send(DISCONNECT, now); }
         return NONE;
