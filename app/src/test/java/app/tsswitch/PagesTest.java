@@ -96,14 +96,14 @@ public class PagesTest {
         AppsActivity a = Robolectric.buildActivity(AppsActivity.class, new Intent().putExtra("barred", true)).setup().get();
         settle();
         View all = layout(a);
-        View row = byDescription(all, "Photos");
+        View row = byDescription(all, "Drive");
         Assert.assertNotNull(row);
         row.performClick();
-        Assert.assertTrue("nothing moves before it is agreed", Core.apps(c).contains("demo.photos"));
+        Assert.assertTrue("nothing moves before it is agreed", Core.apps(c).contains("demo.drive"));
         org.robolectric.shadows.ShadowAlertDialog.getLatestAlertDialog().getButton(android.content.DialogInterface.BUTTON_POSITIVE).performClick();
         settle();
-        Assert.assertTrue(Core.barred(c).contains("demo.photos"));
-        Assert.assertFalse(Core.apps(c).contains("demo.photos"));
+        Assert.assertTrue(Core.barred(c).contains("demo.drive"));
+        Assert.assertFalse(Core.apps(c).contains("demo.drive"));
     }
 
     private static void settle() throws Exception { for (int i = 0; i < 10; i++) { Thread.sleep(50); shadowOf(Looper.getMainLooper()).idle(); } }
