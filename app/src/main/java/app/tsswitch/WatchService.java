@@ -39,7 +39,7 @@ public class WatchService extends Service {
 
     private String front;
     private long frontAt, since, offAt, unknownAt, dueAt, silentAt, aliveAt;
-    private String said = "", silentApp;
+    private String said = "", silentApp, silentIn;
     /** The incidents that go on, by when they began; 0 for none. */
     private long noAnswer, notClosed, silence;
     private boolean retried;
@@ -246,7 +246,9 @@ public class WatchService extends Service {
         // A chosen app is in front, and for ten seconds nothing was asked and nothing explains it.
         boolean silent = chosen && on && screen && act == Rule.NONE && rule.sent == Rule.NONE && !rule.stuck && tunnel == Core.NO_VPN && Core.installed(this) && !barred
                 && Core.pausedUntil(this) <= System.currentTimeMillis() && !rule.wasAsked();
-        if (!silent) silentAt = 0;
+        if (!silent || !front.equals(silentIn)) silentAt = 0; // the ten seconds are of one app
+        silentIn = front;
+        if (!silent) { /* nothing to time */ }
         else if (silentAt == 0) silentAt = now;
         else if (now - silentAt > 10000) {
             silentAt = Long.MAX_VALUE / 2; // once for each visit
