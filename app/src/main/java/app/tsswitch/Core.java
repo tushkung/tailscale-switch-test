@@ -4,6 +4,8 @@ import android.app.AppOpsManager;
 import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
+import android.content.pm.PackageManager;
+import android.content.pm.ResolveInfo;
 import android.net.ConnectivityManager;
 import android.net.LinkAddress;
 import android.net.LinkProperties;
@@ -11,8 +13,10 @@ import android.net.Network;
 import android.net.NetworkCapabilities;
 import android.os.Process;
 import java.text.SimpleDateFormat;
+import java.util.ArrayList;
 import java.util.Date;
 import java.util.HashSet;
+import java.util.List;
 import java.util.Locale;
 import java.util.Set;
 
@@ -27,6 +31,38 @@ final class Core {
     static SharedPreferences prefs(Context c) { return c.getApplicationContext().getSharedPreferences("switch", Context.MODE_PRIVATE); }
     static boolean on(Context c) { return prefs(c).getBoolean("on", false); }
     static boolean whileCharging(Context c) { return prefs(c).getBoolean("charging", true); }
+    /** 0 as the phone, 1 light, 2 dark. */
+    static int theme(Context c) { return prefs(c).getInt("theme", 0); }
+    static boolean notifies(Context c) { return prefs(c).getBoolean("notify", true); }
+    static boolean buzzes(Context c) { return prefs(c).getBoolean("buzz", true); }
+    /** Until when, by the clock on the wall, nothing is opened or closed (but for the apps that refuse a VPN). */
+    static long pausedUntil(Context c) { return prefs(c).getLong("pause", 0); }
+
+    /** Every app with an icon on the home screen but this one and Tailscale, by name: { package, name }. */
+    static List<String[]> launchable(Context c) {
+        PackageManager pm = c.getPackageManager();
+        List<String[]> rows = new ArrayList<>();
+        Set<String> had = new HashSet<>();
+        for (ResolveInfo r : pm.queryIntentActivities(new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER), 0)) {
+            String pkg = r.activityInfo.packageName;
+            if (pkg.equals(c.getPackageName()) || pkg.equals(TAILSCALE) || !had.add(pkg)) continue;
+            rows.add(new String[] { pkg, String.valueOf(r.loadLabel(pm)).trim() });
+        }
+        rows.sort((a, b) -> a[1].compareToIgnoreCase(b[1]));
+        return rows;
+    }
+
+    static void firstLists(Context c) {
+        Set<String> open = new HashSet<>(), close = new HashSet<>();
+        for (String[] r : launchable(c)) {
+            String name = r[1].toLowerCase(Locale.ROOT);
+            if (r[0].startsWith("com.synology.") && (name.contains("photos") || name.contains("drive"))) open.add(r[0]);
+            if (BANKS.contains(name)) close.add(r[0]);
+        }
+        if (!chosenOnce(c)) apps(c, open);
+        if (!barredOnce(c)) barred(c, close);
+    }
+
     static boolean chosenOnce(Context c) { return prefs(c).contains("apps"); }
     static Set<String> apps(Context c) { return new HashSet<>(prefs(c).getStringSet("apps", new HashSet<>())); }
     static void apps(Context c, Set<String> apps) { prefs(c).edit().putStringSet("apps", new HashSet<>(apps)).apply(); }

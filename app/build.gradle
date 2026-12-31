@@ -2,7 +2,22 @@ plugins { id "com.android.application" }
 android {
     namespace "app.tsswitch"
     compileSdk 35
-    defaultConfig { applicationId "app.tsswitch"; minSdk 34; targetSdk 35; versionCode 6; versionName "0.6" }
+    defaultConfig { applicationId "app.tsswitch"; minSdk 34; targetSdk 35; versionCode 7; versionName "0.7" }
     compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }
     lint { abortOnError false }
+    testOptions { unitTests {
+        includeAndroidResources = true
+        all {
+            dependsOn "androidForTests"
+            systemProperty "robolectric.offline", "true"
+            systemProperty "robolectric.dependency.dir", "$buildDir/android-all"
+        }
+    } }
+}
+configurations { androidAll }
+tasks.register("androidForTests", Copy) { from configurations.androidAll; into "$buildDir/android-all" }
+dependencies {
+    androidAll "org.robolectric:android-all-instrumented:15-robolectric-12650502-i7"
+    testImplementation "junit:junit:4.13.2"
+    testImplementation "org.robolectric:robolectric:4.14.1"
 }

@@ -1,257 +1,273 @@
 package app.tsswitch;
 
+import android.animation.ArgbEvaluator;
+import android.animation.ValueAnimator;
 import android.app.Activity;
 import android.content.Intent;
 import android.content.pm.PackageManager;
-import android.content.pm.ResolveInfo;
-import android.graphics.Insets;
-import android.graphics.Typeface;
+import android.graphics.drawable.GradientDrawable;
 import android.os.Bundle;
 import android.provider.Settings;
 import android.view.View;
-import android.view.WindowInsets;
-import android.widget.Button;
-import android.widget.CheckBox;
+import android.view.ViewGroup;
+import android.widget.FrameLayout;
+import android.widget.ImageView;
 import android.widget.LinearLayout;
-import android.widget.ScrollView;
-import android.widget.Switch;
+import android.widget.ProgressBar;
 import android.widget.TextView;
+import java.text.SimpleDateFormat;
 import java.util.ArrayList;
-import java.util.HashSet;
+import java.util.Date;
 import java.util.List;
+import java.util.Locale;
 import java.util.Set;
 
-/** The one page: the switch, what is happening now, the apps to choose, and the last things that happened. */
+/** The first page: is the VPN up and why, the main switch, and one line for each thing that can be set. */
 public class MainActivity extends Activity {
-    private TextView state, log;
-    private Button grant, again;
-    private LinearLayout list, banks;
-    private boolean listed;
+    private Look look;
+    private LinearLayout status, actions, pause;
+    private FrameLayout mark;
+    private TextView title, why, opens, closes, recent;
+    private LinearLayout openIcons, closeIcons;
+    private String shown = "";
+    private int fill;
+    private int theme;
 
     @Override protected void onCreate(Bundle saved) {
         super.onCreate(saved);
-        int pad = (int) (16 * getResources().getDisplayMetrics().density);
-        LinearLayout page = new LinearLayout(this);
-        page.setOrientation(LinearLayout.VERTICAL);
-        page.setPadding(pad, pad, pad, pad);
+        look = new Look(this);
+        theme = Core.theme(this);
+        LinearLayout page = look.open("TS Switch", "เปิด VPN เฉพาะตอนที่ต้องใช้", true);
 
-        page.addView(text("TS Switch", 24, true));
-        page.addView(text("เปิด Tailscale เฉพาะตอนใช้แอปที่เลือก ออกจากแอปแล้วปิดให้", 14, false));
-
-        Switch on = new Switch(this);
-        on.setText("ทำงาน");
-        on.setTextSize(18);
-        on.setPadding(0, pad, 0, pad / 2);
-        on.setChecked(Core.on(this));
-        on.setOnCheckedChangeListener((v, checked) -> {
-            Core.prefs(this).edit().putBoolean("on", checked).commit();
-            if (checked || WatchService.seen != null || Core.ours(this)) Core.start(this);
+        status = look.card(page);
+        LinearLayout top = look.row();
+        mark = new FrameLayout(this);
+        top.addView(mark, look.size(56, 56));
+        LinearLayout words = look.column();
+        words.setPadding(look.dp(14), 0, 0, 0);
+        title = look.text("", 22, look.text, true);
+        why = look.text("", 14, look.sub, false);
+        words.addView(title);
+        words.addView(why);
+        words.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
+        top.addView(words, Look.rest());
+        status.addView(top);
+        actions = look.row();
+        status.addView(actions, look.below(12));
+        View rule = new View(this);
+        rule.setBackgroundColor(look.line);
+        LinearLayout.LayoutParams thin = look.below(14);
+        thin.height = look.dp(1);
+        status.addView(rule, thin);
+        status.addView(look.line(null, "จัดการ VPN อัตโนมัติ", null, look.toggle(Core.on(this), "จัดการ VPN อัตโนมัติ", on -> {
+            Core.prefs(this).edit().putBoolean("on", on).putLong("pause", 0).commit();
+            Core.start(this);
             show();
-        });
-        page.addView(on);
+        })), look.below(6));
+        pause = look.column();
+        status.addView(pause, look.below(4));
 
-        Switch charging = new Switch(this);
-        charging.setText("เปิดตอนจอปิดและเสียบชาร์จด้วย (ให้สำรองรูปตอนกลางคืนได้)");
-        charging.setPadding(0, pad / 2, 0, pad / 2);
-        charging.setChecked(Core.whileCharging(this));
-        charging.setOnCheckedChangeListener((v, checked) -> {
-            Core.prefs(this).edit().putBoolean("charging", checked).commit();
-            if (Core.on(this)) Core.start(this);
-        });
-        page.addView(charging);
+        LinearLayout a = look.card(page);
+        opens = look.text("", 14, look.sub, false);
+        openIcons = look.row();
+        section(a, "link", Look.SKY, "แอปที่เปิด VPN", opens, openIcons, () -> startActivity(new Intent(this, AppsActivity.class)));
 
-        grant = new Button(this);
-        grant.setText("ให้สิทธิ์ดูว่าแอปไหนอยู่บนจอ (ต้องทำ 1 ครั้ง)");
-        grant.setAllCaps(false);
-        grant.setOnClickListener(v -> startActivity(new Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS)));
-        page.addView(grant);
+        LinearLayout b = look.card(page);
+        closes = look.text("", 14, look.sub, false);
+        closeIcons = look.row();
+        section(b, "shield", Look.AMBER, "แอปที่ปิด VPN เสมอ", closes, closeIcons, () -> startActivity(new Intent(this, AppsActivity.class).putExtra("barred", true)));
 
-        state = text("", 15, false);
-        state.setPadding(0, pad / 2, 0, pad);
-        page.addView(state);
+        LinearLayout c = look.card(page);
+        c.addView(look.line(look.badge("plug", Look.MINT, 40), "สำรองรูปตอนกลางคืน", "เปิด VPN เมื่อเสียบชาร์จและปิดจอครบ 1 นาที",
+                look.toggle(Core.whileCharging(this), "สำรองรูปตอนกลางคืน", on -> {
+                    Core.prefs(this).edit().putBoolean("charging", on).commit();
+                    if (Core.on(this)) Core.start(this);
+                })));
 
-        again = new Button(this);
-        again.setText("Tailscale ใช้ได้แล้ว ลองใหม่");
-        again.setAllCaps(false);
-        again.setOnClickListener(v -> { WatchService.again = true; if (Core.on(this)) Core.start(this); });
-        page.addView(again);
+        LinearLayout e = look.card(page);
+        recent = look.text("", 14, look.sub, false);
+        section(e, "clock", Look.VIOLET, "กิจกรรมล่าสุด", recent, null, () -> startActivity(new Intent(this, LogActivity.class)));
 
-        TextView head = text("ที่เกิดขึ้นล่าสุด", 16, true);
-        head.setPadding(0, 0, 0, 0);
-        page.addView(head);
-        Button clear = new Button(this);
-        clear.setText("ล้าง");
-        clear.setAllCaps(false);
-        clear.setOnClickListener(v -> { Core.prefs(this).edit().remove("log").apply(); show(); });
-        page.addView(clear);
-        log = text("", 13, false);
-        log.setTextIsSelectable(true);
-        log.setPadding(0, 0, 0, pad);
-        page.addView(log);
+        LinearLayout f = look.card(page);
+        section(f, "tune", look.grey, "การตั้งค่าเพิ่มเติม", look.text("ธีม การแจ้งเตือน การสั่น และสิทธิ์", 14, look.sub, false), null,
+                () -> startActivity(new Intent(this, SettingsActivity.class)));
 
-        page.addView(text("แอปที่ใช้กับ VPN ไม่ได้: เข้าแล้วปิด Tailscale เสมอ", 16, true));
-        page.addView(text("ปิดให้แม้คุณเปิด Tailscale เอง แตะ \"แก้รายการ\" เพื่อเพิ่มหรือลด", 13, false));
-        banks = new LinearLayout(this);
-        banks.setOrientation(LinearLayout.VERTICAL);
-        page.addView(banks);
-
-        TextView follow = text("แอปที่เปิดแล้วให้ Tailscale เปิดตาม", 16, true);
-        follow.setPadding(0, pad, 0, 0);
-        page.addView(follow);
-        list = new LinearLayout(this);
-        list.setOrientation(LinearLayout.VERTICAL);
-        page.addView(list);
-
-        ScrollView scroll = new ScrollView(this);
-        scroll.addView(page);
-        scroll.setOnApplyWindowInsetsListener((v, in) -> {
-            Insets bars = in.getInsets(WindowInsets.Type.systemBars() | WindowInsets.Type.displayCutout());
-            v.setPadding(bars.left, bars.top, bars.right, bars.bottom);
-            return WindowInsets.CONSUMED;
-        });
-        setContentView(scroll);
-        int light = android.view.WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS;
-        if (getWindow().getInsetsController() != null) getWindow().getInsetsController().setSystemBarsAppearance(light, light);
+        fill = look.card;
         if (checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED)
             requestPermissions(new String[] { android.Manifest.permission.POST_NOTIFICATIONS }, 1);
+        show();
     }
 
-    private TextView text(String words, int size, boolean bold) {
-        TextView t = new TextView(this);
-        t.setText(words);
-        t.setTextSize(size);
-        if (bold) t.setTypeface(Typeface.DEFAULT_BOLD);
-        return t;
-    }
-
-    /** Every app with an icon on the home screen: the chosen first, then Synology's, then the rest by name. */
-    private void apps() {
-        if (listed) return;
-        listed = true;
-        new Thread(() -> {
-            PackageManager pm = getPackageManager();
-            List<ResolveInfo> found = pm.queryIntentActivities(new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER), 0);
-            List<String[]> rows = new ArrayList<>();
-            Set<String> had = new HashSet<>();
-            for (ResolveInfo r : found) {
-                String pkg = r.activityInfo.packageName;
-                if (pkg.equals(getPackageName()) || pkg.equals(Core.TAILSCALE) || !had.add(pkg)) continue;
-                rows.add(new String[] { pkg, String.valueOf(r.loadLabel(pm)) });
-            }
-            if (!Core.chosenOnce(this)) {
-                Set<String> first = new HashSet<>();
-                for (String[] r : rows) {
-                    String name = r[1].toLowerCase();
-                    if (r[0].startsWith("com.synology.") && (name.contains("photos") || name.contains("drive"))) first.add(r[0]);
-                }
-                Core.apps(this, first);
-            }
-            if (!Core.barredOnce(this)) {
-                Set<String> first = new HashSet<>();
-                for (String[] r : rows) if (Core.BANKS.contains(r[1].trim().toLowerCase(java.util.Locale.US))) first.add(r[0]);
-                Core.barred(this, first);
-            }
-            Set<String> barred = Core.barred(this);
-            List<String[]> forBanks = new ArrayList<>(rows);
-            forBanks.sort((a, b) -> {
-                boolean x = barred.contains(a[0]), y = barred.contains(b[0]);
-                return x != y ? (x ? -1 : 1) : a[1].compareToIgnoreCase(b[1]);
-            });
-            Set<String> chosen = Core.apps(this);
-            rows.sort((a, b) -> {
-                int x = rank(a[0], chosen), y = rank(b[0], chosen);
-                return x != y ? x - y : a[1].compareToIgnoreCase(b[1]);
-            });
-            runOnUiThread(() -> {
-                banks.removeAllViews();
-                // The chosen ones; the rest only when asked for, or the page would be all apps twice.
-                LinearLayout more = new LinearLayout(this);
-                more.setOrientation(LinearLayout.VERTICAL);
-                more.setVisibility(View.GONE);
-                for (String[] r : forBanks) {
-                    CheckBox box = new CheckBox(this);
-                    box.setText(r[1]);
-                    box.setChecked(barred.contains(r[0]));
-                    box.setOnCheckedChangeListener((v, checked) -> {
-                        Set<String> now = Core.barred(this);
-                        if (checked) now.add(r[0]); else now.remove(r[0]);
-                        Core.barred(this, now);
-                        place(box, checked ? banks : more, checked ? r[1] + " ย้ายขึ้นไปอยู่ด้านบนแล้ว" : r[1] + " เอาออกแล้ว");
-                    });
-                    (barred.contains(r[0]) ? banks : more).addView(box);
-                }
-                Button edit = new Button(this);
-                edit.setText("แก้รายการ");
-                edit.setAllCaps(false);
-                edit.setOnClickListener(v -> more.setVisibility(more.getVisibility() == View.GONE ? View.VISIBLE : View.GONE));
-                banks.addView(edit);
-                banks.addView(more);
-                list.removeAllViews();
-                LinearLayout top = new LinearLayout(this), rest = new LinearLayout(this);
-                top.setOrientation(LinearLayout.VERTICAL);
-                rest.setOrientation(LinearLayout.VERTICAL);
-                list.addView(top);
-                list.addView(rest);
-                for (String[] r : rows) {
-                    CheckBox box = new CheckBox(this);
-                    box.setText(r[1]);
-                    box.setChecked(chosen.contains(r[0]));
-                    box.setOnCheckedChangeListener((v, checked) -> {
-                        Set<String> now = Core.apps(this);
-                        if (checked) now.add(r[0]); else now.remove(r[0]);
-                        Core.apps(this, now);
-                        place(box, checked ? top : rest, checked ? r[1] + " ย้ายขึ้นไปอยู่ด้านบนแล้ว" : r[1] + " เอาออกแล้ว");
-                    });
-                    (chosen.contains(r[0]) ? top : rest).addView(box);
-                }
-            });
-        }).start();
-    }
-
-    /** Moves a box to its place by name among the boxes of its new list, and says so, since it leaves the finger. */
-    private void place(CheckBox box, LinearLayout to, String words) {
-        ((LinearLayout) box.getParent()).removeView(box);
-        int at = 0;
-        while (at < to.getChildCount() && to.getChildAt(at) instanceof CheckBox
-                && ((CheckBox) to.getChildAt(at)).getText().toString().compareToIgnoreCase(box.getText().toString()) < 0) at++;
-        to.addView(box, at);
-        android.widget.Toast.makeText(this, words, android.widget.Toast.LENGTH_SHORT).show();
-    }
-
-    private static int rank(String pkg, Set<String> chosen) {
-        return chosen.contains(pkg) ? 0 : pkg.startsWith("com.synology.") ? 1 : 2;
+    /** A whole card that opens another page. */
+    private void section(LinearLayout card, String sign, int color, String name, TextView under, View icons, Runnable open) {
+        LinearLayout r = look.line(look.badge(sign, color, 40), name, null, look.sign("next", look.grey, 20));
+        LinearLayout middle = (LinearLayout) r.getChildAt(1);
+        middle.addView(under);
+        if (icons != null) middle.addView(icons, look.below(8));
+        card.addView(r);
+        look.press(card, 20, open);
     }
 
     private void show() {
-        boolean watch = Core.mayWatch(this), up = Core.vpn(this);
-        grant.setVisibility(watch ? View.GONE : View.VISIBLE);
-        StringBuilder s = new StringBuilder();
-        if (!Core.installed(this)) s.append("ไม่พบแอป Tailscale ในเครื่อง\n");
-        if (!watch) s.append("ยังไม่ได้ให้สิทธิ์ จึงยังไม่รู้ว่าแอปไหนอยู่บนจอ\n");
-        s.append("VPN ตอนนี้: ").append(up ? (Core.ours(this) ? "เปิดอยู่ (เปิดจากที่นี่)" : "เปิดอยู่ (เปิดเอง ที่นี่จะไม่ปิดให้)") : "ปิดอยู่");
-        if (Core.on(this) && watch && WatchService.seen != null) s.append("\nแอปล่าสุดที่อยู่บนจอ: ").append(Core.name(this, WatchService.seen));
-        if (Core.stuck(this)) s.append("\nTailscale ไม่ตอบครั้งล่าสุด จึงหยุดสั่งไว้ เปิดแอป Tailscale ดูก่อน");
-        state.setText(s);
-        boolean stuck = Core.stuck(this);
-        again.setVisibility(stuck && Core.on(this) ? View.VISIBLE : View.GONE);
-        // The last lines only: the apps are below.
+        long until = Core.pausedUntil(this);
+        boolean on = Core.on(this), watch = Core.mayWatch(this), paused = on && until > System.currentTimeMillis();
+        int tunnel = Core.tunnel(this);
+        boolean up = tunnel == Core.TAILSCALE_VPN, ours = Core.ours(this), stuck = Core.stuck(this);
+        String state, head, words;
+        int color;
+        if (!Core.installed(this)) { state = "none"; color = Look.CRIMSON; head = "ไม่พบแอป Tailscale"; words = "ติดตั้ง Tailscale และล็อกอินก่อน"; }
+        else if (!watch) { state = "right"; color = Look.AMBER; head = "ยังขาดสิทธิ์ 1 อย่าง"; words = "ต้องให้ดูได้ว่าแอปไหนอยู่บนจอ ไม่มีอะไรถูกส่งออกจากเครื่อง"; }
+        else if (stuck) { state = "stuck"; color = Look.CRIMSON; head = "Tailscale ไม่ตอบ"; words = "หยุดสั่งไว้แล้ว เปิด Tailscale ดู ถ้าค้างที่ Starting ให้ออกจากระบบแล้วเข้าใหม่"; }
+        else if (Core.due(this) == Rule.CONNECT) { state = "wait"; color = Look.SKY; head = "กำลังเปิด VPN"; words = "รอ Tailscale ตอบ"; }
+        else if (tunnel == Core.OTHER_VPN) { state = "other"; color = Look.AMBER; head = "มี VPN อื่นเปิดอยู่"; words = "จะไม่สั่ง Tailscale จนกว่า VPN นั้นจะปิด"; }
+        else if (up) { state = "up" + ours + paused; color = Look.MINT; head = "VPN เปิดอยู่"; words = !on ? "ระบบอัตโนมัติปิดอยู่ จะไม่ปิดให้" : paused ? "พักอยู่ จะปิดให้เฉพาะตอนเข้าแอปธนาคาร" : ours ? "เปิดให้อัตโนมัติ เลิกใช้แล้วจะปิดให้" : "คุณเปิดเอง จะปิดให้เฉพาะตอนเข้าแอปธนาคาร"; }
+        else if (paused) { state = "pause"; color = Look.VIOLET; head = "พักอยู่"; words = "VPN ปิดอยู่ และจะไม่เปิดให้ระหว่างพัก"; }
+        else { state = "down" + on; color = look.grey; head = "VPN ปิดอยู่"; words = on ? "พร้อมเปิดเมื่อเข้าแอปที่เลือก" : "ระบบอัตโนมัติปิดอยู่"; }
+
+        if (!state.equals(shown)) {
+            boolean first = shown.isEmpty();
+            shown = state;
+            title.setText(head);
+            why.setText(words);
+            mark.removeAllViews();
+            if (state.equals("wait")) {
+                ProgressBar turning = new ProgressBar(this);
+                turning.setIndeterminateTintList(android.content.res.ColorStateList.valueOf(color));
+                mark.addView(turning, new FrameLayout.LayoutParams(look.dp(48), look.dp(48), android.view.Gravity.CENTER));
+            } else {
+                String sign = up ? "link" : state.equals("pause") ? "pause" : state.startsWith("down") ? "off" : "warn";
+                mark.addView(look.badge(sign, color, 56), new FrameLayout.LayoutParams(look.dp(56), look.dp(56)));
+            }
+            actions();
+            int to = state.startsWith("down") ? look.card : blend(look.card, color, look.dark ? 0.16f : 0.10f);
+            if (first || !Look.moves()) paint(to);
+            else {
+                ValueAnimator v = ValueAnimator.ofObject(new ArgbEvaluator(), fill, to).setDuration(200);
+                v.addUpdateListener(x -> paint((int) x.getAnimatedValue()));
+                v.start();
+                for (View w : new View[] { mark, title, why }) { w.setAlpha(0f); w.animate().alpha(1f).setDuration(200).setInterpolator(Look.OUT).start(); }
+            }
+        }
+        pause(on, paused, until);
+        fillLists();
         String[] lines = Core.log(this).split("\n");
-        log.setText(String.join("\n", java.util.Arrays.copyOf(lines, Math.min(lines.length, 12))));
+        StringBuilder s = new StringBuilder();
+        for (int i = 0, n = 0; i < lines.length && n < 3; i++) if (!lines[i].isEmpty()) { s.append(n++ == 0 ? "" : "\n").append(brief(lines[i])); }
+        set(recent, s.length() == 0 ? "ยังไม่มี" : s.toString());
+    }
+
+    /** "31/12 08:09:12  words" without the seconds, and without the day when it is today. */
+    private static String brief(String line) {
+        if (line.length() < 16) return line;
+        String day = line.substring(0, 5), today = new SimpleDateFormat("dd/MM", Locale.US).format(new Date());
+        return (day.equals(today) ? "" : day + " ") + line.substring(6, 11) + "  " + line.substring(16);
+    }
+
+    private void actions() {
+        actions.removeAllViews();
+        if (shown.equals("right")) actions.addView(look.button("ให้สิทธิ์", true, () -> startActivity(new Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS))));
+        if (shown.equals("stuck")) {
+            actions.addView(look.button("เปิด Tailscale", true, () -> {
+                Intent i = getPackageManager().getLaunchIntentForPackage(Core.TAILSCALE);
+                if (i != null) startActivity(i);
+            }));
+            LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            p.leftMargin = look.dp(8);
+            actions.addView(look.button("ใช้ได้แล้ว ลองใหม่", false, () -> { WatchService.again = true; if (Core.on(this)) Core.start(this); }), p);
+        }
+        actions.setVisibility(actions.getChildCount() == 0 ? View.GONE : View.VISIBLE);
+    }
+
+    private String paused = "";
+    private void pause(boolean on, boolean now, long until) {
+        String key = on + "" + now + until;
+        if (key.equals(paused)) return;
+        paused = key;
+        pause.removeAllViews();
+        if (!on) return;
+        if (now) {
+            pause.addView(look.line(null, "พักถึง " + new SimpleDateFormat("HH:mm", Locale.US).format(new Date(until)) + " น.", null, look.button("ทำงานต่อ", true, () -> rest(0))));
+            return;
+        }
+        pause.addView(look.text("พักชั่วคราว", 14, look.sub, false));
+        LinearLayout r = look.row();
+        int[] minutes = { 15, 30, 60 };
+        for (int m : minutes) {
+            LinearLayout.LayoutParams p = Look.rest();
+            if (m != 15) p.leftMargin = look.dp(8);
+            r.addView(look.button(m + " นาที", false, () -> rest(m)), p);
+        }
+        pause.addView(r, look.below(6));
+    }
+
+    private void rest(int minutes) {
+        look.buzz(status);
+        Core.prefs(this).edit().putLong("pause", minutes == 0 ? 0 : System.currentTimeMillis() + minutes * 60000L).commit();
+        Core.say(this, minutes == 0 ? "ทำงานต่อ" : "พัก " + minutes + " นาที");
+        Core.start(this);
+        show();
+    }
+
+    private void paint(int color) {
+        fill = color;
+        GradientDrawable g = look.round(color, 20);
+        g.setStroke(look.dp(1), look.line);
+        status.setBackground(g);
+    }
+
+    static int blend(int a, int b, float part) { return (int) new ArgbEvaluator().evaluate(part, a, b | 0xFF000000); }
+    private static void set(TextView t, String words) { if (!words.contentEquals(t.getText())) t.setText(words); }
+
+    private String listed = "";
+    private void fillLists() {
+        Set<String> open = Core.apps(this), close = Core.barred(this);
+        String key = open + "|" + close;
+        if (key.equals(listed)) return;
+        listed = key;
+        set(opens, open.isEmpty() ? "ยังไม่ได้เลือก" : open.size() + " แอป · ออกแล้วปิดให้");
+        set(closes, close.isEmpty() ? "ยังไม่ได้เลือก" : close.size() + " แอป · ปิดแม้คุณเปิดเอง");
+        icons(openIcons, open);
+        icons(closeIcons, close);
+    }
+
+    private void icons(LinearLayout into, Set<String> apps) {
+        List<String> sorted = new ArrayList<>(apps);
+        sorted.sort((x, y) -> Core.name(this, x).compareToIgnoreCase(Core.name(this, y)));
+        into.removeAllViews();
+        into.setVisibility(sorted.isEmpty() ? View.GONE : View.VISIBLE);
+        for (int i = 0; i < sorted.size() && i < 6; i++) {
+            ImageView v = new ImageView(this);
+            try { v.setImageDrawable(getPackageManager().getApplicationIcon(sorted.get(i))); } catch (PackageManager.NameNotFoundException e) { continue; }
+            LinearLayout.LayoutParams p = look.size(28, 28);
+            p.rightMargin = look.dp(6);
+            into.addView(v, p);
+        }
+        if (sorted.size() > 6) into.addView(look.text("+" + (sorted.size() - 6), 14, look.sub, true));
+    }
+
+    /** The first choices, made once: Synology's two apps, and the banks by the names on the owner's home screen. */
+    private void firstLists() {
+        if (Core.chosenOnce(this) && Core.barredOnce(this)) return;
+        new Thread(() -> {
+            Core.firstLists(this);
+            runOnUiThread(this::show);
+        }).start();
     }
 
     @Override protected void onResume() {
         super.onResume();
+        if (theme != Core.theme(this)) { recreate(); return; }
         Core.onChange = () -> runOnUiThread(this::show);
         if (Core.on(this)) Core.start(this);
-        apps();
+        firstLists();
         show();
-        state.removeCallbacks(again1s);
-        state.postDelayed(again1s, 1000);
+        status.removeCallbacks(eachSecond);
+        status.postDelayed(eachSecond, 1000);
     }
 
-    private final Runnable again1s = new Runnable() {
-        @Override public void run() { show(); state.postDelayed(this, 1000); }
+    private final Runnable eachSecond = new Runnable() {
+        @Override public void run() { show(); status.postDelayed(this, 1000); }
     };
 
-    @Override protected void onPause() { Core.onChange = null; state.removeCallbacks(again1s); super.onPause(); }
+    @Override protected void onPause() { Core.onChange = null; status.removeCallbacks(eachSecond); super.onPause(); }
 }

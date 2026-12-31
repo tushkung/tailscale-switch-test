@@ -89,7 +89,7 @@ public class WatchService extends Service {
 
     private Notification note(String text) {
         PendingIntent open = PendingIntent.getActivity(this, 0, new Intent(this, MainActivity.class), PendingIntent.FLAG_IMMUTABLE);
-        return new Notification.Builder(this, "watch").setSmallIcon(android.R.drawable.stat_notify_sync_noanim).setContentTitle("TS Switch").setContentText(text).setContentIntent(open).setOngoing(true).build();
+        return new Notification.Builder(this, "watch").setSmallIcon(R.drawable.ic_mark).setContentTitle("TS Switch").setContentText(text).setContentIntent(open).setOngoing(true).build();
     }
 
     private void soon(long ms) {
@@ -127,10 +127,11 @@ public class WatchService extends Service {
 
     /** Says it where it is seen; a tap opens Tailscale. */
     private void trouble(String title, String text) {
+        if (!Core.notifies(this)) return;
         Intent open = getPackageManager().getLaunchIntentForPackage(Core.TAILSCALE);
         if (open == null) open = new Intent(this, MainActivity.class);
         PendingIntent tap = PendingIntent.getActivity(this, 1, open, PendingIntent.FLAG_IMMUTABLE);
-        getSystemService(NotificationManager.class).notify(2, new Notification.Builder(this, "trouble").setSmallIcon(android.R.drawable.stat_notify_error)
+        getSystemService(NotificationManager.class).notify(2, new Notification.Builder(this, "trouble").setSmallIcon(R.drawable.ic_mark)
                 .setContentTitle(title).setContentText(text).setStyle(new Notification.BigTextStyle().bigText(text)).setContentIntent(tap).setAutoCancel(true).build());
     }
 
@@ -150,6 +151,8 @@ public class WatchService extends Service {
         boolean chosen = watch && front != null && !locks.isKeyguardLocked() && Core.apps(this).contains(front);
         boolean night = Core.whileCharging(this), plugged = night && plugged(), rested = !screen && now - offAt >= OFF_MS;
         boolean want = Rule.want(on, screen, chosen, night, plugged, rested) && Core.installed(this) && tunnel != Core.OTHER_VPN;
+        // Paused: whatever is there stays as it is, up or down.
+        if (on && Core.pausedUntil(this) > System.currentTimeMillis()) want = tunnel == Core.TAILSCALE_VPN;
         boolean ours = rule.ours, stuck = rule.stuck;
         int due = rule.sent;
         boolean barred = on && watch && screen && !locks.isKeyguardLocked() && front != null && Core.barred(this).contains(front);
