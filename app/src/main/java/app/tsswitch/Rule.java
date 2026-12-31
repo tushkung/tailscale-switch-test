@@ -18,7 +18,8 @@ final class Rule {
     boolean ours, stuck;
     int sent = NONE, event;
     long sentAt, took;
-    private boolean up, started, asked, closeFailed;
+    private boolean up, started, asked, closeFailed, wasBarred;
+    private int barredCloses;
     private long downAt = Long.MIN_VALUE / 2, lateUntil = Long.MIN_VALUE / 2, blinkUntil = Long.MIN_VALUE / 2;
 
     /** Goes on from what was kept when the service last ran. */
@@ -42,7 +43,13 @@ final class Rule {
     }
 
     /** One look at the world. Returns the command to send now, if any, and leaves what happened in event. */
-    int step(long now, boolean want, boolean nowUp, boolean tailscaleInFront) {
+    int step(long now, boolean want, boolean nowUp, boolean tailscaleInFront) { return step(now, want, nowUp, tailscaleInFront, false); }
+
+    /** barred: an app that refuses to work with a VPN is in front. The tunnel is then closed whoever opened it. */
+    int step(long now, boolean want, boolean nowUp, boolean tailscaleInFront, boolean barred) {
+        if (barred) want = false;
+        if (barred && !wasBarred) { closeFailed = false; barredCloses = 0; }
+        wasBarred = barred;
         event = 0;
         if (!started) {
             started = true;
@@ -97,6 +104,8 @@ final class Rule {
         }
         if (want && up) asked = true;
         if (!want && up && ours && !closeFailed) return send(DISCONNECT, now);
+        // A tunnel that something keeps opening again is not fought over for ever.
+        if (barred && up && !closeFailed && barredCloses < 3) { barredCloses++; return send(DISCONNECT, now); }
         return NONE;
     }
 

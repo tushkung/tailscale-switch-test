@@ -152,13 +152,14 @@ public class WatchService extends Service {
         boolean want = Rule.want(on, screen, chosen, night, plugged, rested) && Core.installed(this) && tunnel != Core.OTHER_VPN;
         boolean ours = rule.ours, stuck = rule.stuck;
         int due = rule.sent;
+        boolean barred = on && watch && screen && front != null && Core.barred(this).contains(front);
         if (again) {
             again = false;
             long left = rule.retry(now);
             if (left > 0) Core.say(this, "คำสั่งเดิมอาจยังค้างอยู่ รออีก " + (left / 1000 + 1) + " วินาทีแล้วกดใหม่");
         }
 
-        int act = rule.step(now, want, tunnel == Core.TAILSCALE_VPN, screen && Core.TAILSCALE.equals(front));
+        int act = rule.step(now, want, tunnel == Core.TAILSCALE_VPN, screen && Core.TAILSCALE.equals(front), barred);
         // Kept before the command goes out, so that a tunnel asked for is known as ours even if this is stopped now.
         if (rule.ours != ours || rule.stuck != stuck || rule.sent != due) Core.keep(this, rule.ours, rule.stuck, rule.sent);
         if (act != Rule.NONE) Core.ask(this, act == Rule.CONNECT);
@@ -181,8 +182,10 @@ public class WatchService extends Service {
         if (rule.event == Rule.UP || rule.event == Rule.UP_NOT_OURS || rule.event == Rule.DOWN || rule.event == Rule.DOWN_NOT_OURS)
             getSystemService(NotificationManager.class).cancel(2);
         if (act == Rule.CONNECT) Core.say(this, "สั่งเปิด: " + (screen ? Core.name(this, front) + " อยู่บนจอ" : "จอปิดและเสียบชาร์จอยู่"));
-        if (act == Rule.DISCONNECT) Core.say(this, "สั่งปิด: " + (!on ? "ปิดสวิตช์แล้ว" : screen ? "ไม่ได้ใช้แอปที่เลือก (" + Core.name(this, front) + ")" : "จอปิด"));
+        if (act == Rule.DISCONNECT) Core.say(this, "สั่งปิด: " + (!on ? "ปิดสวิตช์แล้ว" : barred ? Core.name(this, front) + " ใช้กับ VPN ไม่ได้" : screen ? "ไม่ได้ใช้แอปที่เลือก (" + Core.name(this, front) + ")" : "จอปิด"));
 
+        if (rule.event == Rule.DOWN && barred)
+            new android.os.Handler(getMainLooper()).post(() -> android.widget.Toast.makeText(this, "ปิด Tailscale แล้ว ถ้าแอปยังเตือนเรื่อง VPN ให้ปิดแอปแล้วเปิดใหม่", android.widget.Toast.LENGTH_LONG).show());
         boolean up = tunnel == Core.TAILSCALE_VPN;
         String text = !watch ? "ยังไม่ได้ให้สิทธิ์ดูแอปที่อยู่บนจอ" : rule.stuck ? "Tailscale ไม่ตอบ หยุดสั่งไว้" : up ? (rule.ours ? "VPN เปิดอยู่ (เปิดจากที่นี่)" : "VPN เปิดอยู่ (เปิดเอง)") : "VPN ปิดอยู่";
         if (!text.equals(shown)) {
@@ -199,7 +202,7 @@ public class WatchService extends Service {
             return;
         }
         if (rule.sent != Rule.NONE) soon(WAIT_MS);
-        else if (screen || !want && rule.busy()) soon(LOOK_MS);
+        else if (screen || !want && rule.busy()) soon(up ? WAIT_MS : LOOK_MS);
         else if (night && plugged) soon(rested ? IDLE_MS : OFF_MS - (now - offAt) + 100);
         // Otherwise nothing is due until the screen comes on or the charger changes; those wake this up.
     }

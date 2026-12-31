@@ -30,6 +30,11 @@ final class Core {
     static boolean chosenOnce(Context c) { return prefs(c).contains("apps"); }
     static Set<String> apps(Context c) { return new HashSet<>(prefs(c).getStringSet("apps", new HashSet<>())); }
     static void apps(Context c, Set<String> apps) { prefs(c).edit().putStringSet("apps", new HashSet<>(apps)).apply(); }
+    static boolean barredOnce(Context c) { return prefs(c).contains("barred"); }
+    static Set<String> barred(Context c) { return new HashSet<>(prefs(c).getStringSet("barred", new HashSet<>())); }
+    static void barred(Context c, Set<String> apps) { prefs(c).edit().putStringSet("barred", new HashSet<>(apps)).apply(); }
+    /** The names, as on the owner's home screen, of the apps first chosen for that list. */
+    static final Set<String> BANKS = Set.of("scb easy", "uob tmrw th", "bangkok bank", "krungsri", "kkp better", "cimb thai", "next", "k plus", "baac mobile");
     static boolean ours(Context c) { return prefs(c).getBoolean("ours", false); }
     /** Tailscale did not answer the last time it was asked. */
     static boolean stuck(Context c) { return prefs(c).getBoolean("stuck", false); }

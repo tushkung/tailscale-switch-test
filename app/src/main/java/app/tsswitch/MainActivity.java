@@ -25,7 +25,7 @@ import java.util.Set;
 public class MainActivity extends Activity {
     private TextView state, log;
     private Button grant, again;
-    private LinearLayout list;
+    private LinearLayout list, banks;
     private boolean listed;
 
     @Override protected void onCreate(Bundle saved) {
@@ -89,7 +89,15 @@ public class MainActivity extends Activity {
         log.setPadding(0, 0, 0, pad);
         page.addView(log);
 
-        page.addView(text("แอปที่เปิดแล้วให้ Tailscale เปิดตาม", 16, true));
+        page.addView(text("แอปที่ใช้กับ VPN ไม่ได้: เข้าแล้วปิด Tailscale เสมอ", 16, true));
+        page.addView(text("ปิดให้แม้คุณเปิด Tailscale เอง แตะ \"แก้รายการ\" เพื่อเพิ่มหรือลด", 13, false));
+        banks = new LinearLayout(this);
+        banks.setOrientation(LinearLayout.VERTICAL);
+        page.addView(banks);
+
+        TextView follow = text("แอปที่เปิดแล้วให้ Tailscale เปิดตาม", 16, true);
+        follow.setPadding(0, pad, 0, 0);
+        page.addView(follow);
         list = new LinearLayout(this);
         list.setOrientation(LinearLayout.VERTICAL);
         page.addView(list);
@@ -138,12 +146,45 @@ public class MainActivity extends Activity {
                 }
                 Core.apps(this, first);
             }
+            if (!Core.barredOnce(this)) {
+                Set<String> first = new HashSet<>();
+                for (String[] r : rows) if (Core.BANKS.contains(r[1].trim().toLowerCase(java.util.Locale.US))) first.add(r[0]);
+                Core.barred(this, first);
+            }
+            Set<String> barred = Core.barred(this);
+            List<String[]> forBanks = new ArrayList<>(rows);
+            forBanks.sort((a, b) -> {
+                boolean x = barred.contains(a[0]), y = barred.contains(b[0]);
+                return x != y ? (x ? -1 : 1) : a[1].compareToIgnoreCase(b[1]);
+            });
             Set<String> chosen = Core.apps(this);
             rows.sort((a, b) -> {
                 int x = rank(a[0], chosen), y = rank(b[0], chosen);
                 return x != y ? x - y : a[1].compareToIgnoreCase(b[1]);
             });
             runOnUiThread(() -> {
+                banks.removeAllViews();
+                // The chosen ones; the rest only when asked for, or the page would be all apps twice.
+                LinearLayout more = new LinearLayout(this);
+                more.setOrientation(LinearLayout.VERTICAL);
+                more.setVisibility(View.GONE);
+                for (String[] r : forBanks) {
+                    CheckBox box = new CheckBox(this);
+                    box.setText(r[1]);
+                    box.setChecked(barred.contains(r[0]));
+                    box.setOnCheckedChangeListener((v, checked) -> {
+                        Set<String> now = Core.barred(this);
+                        if (checked) now.add(r[0]); else now.remove(r[0]);
+                        Core.barred(this, now);
+                    });
+                    (barred.contains(r[0]) ? banks : more).addView(box);
+                }
+                Button edit = new Button(this);
+                edit.setText("แก้รายการ");
+                edit.setAllCaps(false);
+                edit.setOnClickListener(v -> more.setVisibility(more.getVisibility() == View.GONE ? View.VISIBLE : View.GONE));
+                banks.addView(edit);
+                banks.addView(more);
                 list.removeAllViews();
                 for (String[] r : rows) {
                     CheckBox box = new CheckBox(this);

@@ -2,13 +2,13 @@ package app.tsswitch;
 
 /** Runs without Android: javac with Rule.java, then java app.tsswitch.Check. */
 public class Check {
-    static Rule r; static long now; static boolean up; static int connects, disconnects, noAnswer, notClosed;
+    static Rule r; static long now; static boolean up, bank; static int connects, disconnects, noAnswer, notClosed;
     static void fresh() { r = new Rule(false, false, 0, 0); now = 1000000; up = false; connects = disconnects = noAnswer = notClosed = 0; r.step(now, false, up, false); }
     /** Time passes in looks of 250 ms. */
     static void pass(long ms, boolean want, boolean ts) {
         for (long end = now + ms; now < end; ) {
             now += 250;
-            int a = r.step(now, want, up, ts);
+            int a = r.step(now, want, up, ts, bank);
             if (a == Rule.CONNECT) connects++;
             if (a == Rule.DISCONNECT) disconnects++;
             if (r.event == Rule.NO_ANSWER) noAnswer++;
@@ -108,5 +108,18 @@ public class Check {
         must(r.ours && r.retry(now) > 0, "killed 20 to 120 s after the command: still ours, still no retry");
         up = true; pass(500, false, false);
         must(disconnects == 1 && connects == 0, "and what comes up late is closed");
+
+        fresh(); up = true; pass(5000, false, false); bank = true; pass(250, false, false);
+        must(disconnects == 1, "a bank app in front: closed although the person opened it");
+        up = false; pass(60000, false, false); bank = false;
+        must(disconnects == 1 && connects == 0, "once");
+        fresh(); pass(500, true, false); bank = true; pass(1000, true, false); up = true; pass(250, true, false);
+        must(disconnects == 1, "still coming up when the bank app opens: closed at once");
+        bank = false;
+        fresh(); up = true; pass(1000, false, false); bank = true;
+        for (int i = 0; i < 20; i++) { pass(250, false, false); up = false; pass(1000, false, false); up = true; pass(1000, false, false); }
+        must(disconnects == 3, "something keeps opening it: given up after three");
+        bank = false; pass(1000, false, false); bank = true; pass(250, false, false); bank = false;
+        must(disconnects == 4, "and tried again at the next visit");
     }
 }
