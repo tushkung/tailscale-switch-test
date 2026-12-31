@@ -29,6 +29,7 @@ public class MainActivity extends Activity {
     private FrameLayout mark;
     private TextView title, why, opens, closes, recent, troubles;
     private LinearLayout troubleCard;
+    private boolean troubleOn;
     private LinearLayout openIcons, closeIcons;
     private String shown = "";
     private int fill;
@@ -91,7 +92,7 @@ public class MainActivity extends Activity {
 
         troubleCard = look.card(page);
         troubles = look.text("", 14, look.sub, false);
-        section(troubleCard, "warn", Look.CRIMSON, "ปัญหาที่พบ", troubles, null, () -> startActivity(new Intent(this, TroubleActivity.class)));
+        section(troubleCard, "warn", look.grey, "ปัญหาที่พบ", troubles, null, () -> startActivity(new Intent(this, TroubleActivity.class)));
 
         LinearLayout f = look.card(page);
         section(f, "tune", look.grey, "การตั้งค่าเพิ่มเติม", look.text("ธีม การแจ้งเตือน การสั่น และสิทธิ์", 14, look.sub, false), null,
@@ -159,7 +160,13 @@ public class MainActivity extends Activity {
         int all = Trouble.all(this).size(), open = Trouble.unsolved(this);
         boolean ask = false;
         for (java.util.List<org.json.JSONObject> g : Trouble.groups(this).values()) ask |= Trouble.asked(g) != null;
-        set(troubles, all == 0 ? "ยังไม่พบ · คัดลอกรายงานหรือให้ Claude ช่วยได้" : (open > 0 ? "ยังไม่หาย " + open + " เรื่อง · " : "") + "90 วันนี้ " + all + " ครั้ง" + (ask ? "\nมีคำถามสั้นๆ ว่าหายเพราะอะไร" : ""));
+        if (troubleOn != (open > 0)) {
+            troubleOn = open > 0;
+            LinearLayout r = (LinearLayout) troubleCard.getChildAt(0);
+            r.removeViewAt(0);
+            r.addView(look.badge("warn", troubleOn ? Look.CRIMSON : look.grey, 40), 0);
+        }
+        set(troubles, all == 0 ? "ยังไม่พบ · คัดลอกรายงานหรือให้ Claude ช่วยได้" : (open > 0 ? "ยังไม่หาย " + open + " เรื่อง · " : "") + "90 วันนี้ " + all + " ครั้ง" + (ask ? "\nมีคำถามสั้นๆ 1 ข้อ" : ""));
         fillLists();
         String[] lines = Core.log(this).split("\n");
         StringBuilder s = new StringBuilder();

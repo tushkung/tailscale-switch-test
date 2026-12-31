@@ -189,6 +189,11 @@ final class Look {
         return r;
     }
 
+    void choose(String title, String[] choices, java.util.function.IntConsumer act) {
+        new android.app.AlertDialog.Builder(a, dark ? android.R.style.Theme_DeviceDefault_Dialog_Alert : android.R.style.Theme_DeviceDefault_Light_Dialog_Alert)
+                .setTitle(title).setItems(choices, (d, i) -> act.accept(i)).setNegativeButton("ไว้ก่อน", null).show();
+    }
+
     /** Asks before something that would be a surprise. */
     void ask(String title, String words, String yes, Runnable act) {
         new android.app.AlertDialog.Builder(a, dark ? android.R.style.Theme_DeviceDefault_Dialog_Alert : android.R.style.Theme_DeviceDefault_Light_Dialog_Alert)

@@ -1,7 +1,6 @@
 package app.tsswitch;
 
 import android.app.Activity;
-import android.content.ActivityNotFoundException;
 import android.content.ClipData;
 import android.content.ClipboardManager;
 import android.content.Intent;
@@ -14,7 +13,6 @@ import org.json.JSONObject;
 
 /** The problems by kind: how often, what they have in common, what helped, and a report to pass on. */
 public class TroubleActivity extends Activity {
-    static final String CLAUDE = "com.anthropic.claude";
     private Look look;
 
     @Override protected void onCreate(Bundle saved) {
@@ -24,7 +22,7 @@ public class TroubleActivity extends Activity {
 
         LinearLayout help = look.card(page);
         help.addView(look.text("ส่งรายงานให้คนช่วยดู", 16, look.text, true));
-        help.addView(look.text("มีรุ่นแอป ปัญหา และชื่อแอปในกิจกรรมล่าสุด ไม่มีชื่อ Wi-Fi หรือบัญชี คุณได้อ่านก่อนส่งเสมอ", 14, look.sub, false), look.below(2));
+        help.addView(look.text("ซ่อนชื่อแอปให้แล้ว ไม่มีชื่อ Wi-Fi หรือบัญชี ปุ่ม Claude จะให้อ่านรายงานก่อนส่ง", 14, look.sub, false), look.below(2));
         LinearLayout r = look.row();
         LinearLayout.LayoutParams left = Look.rest(), right = Look.rest();
         right.leftMargin = look.dp(8);
@@ -46,14 +44,18 @@ public class TroubleActivity extends Activity {
         LinearLayout c = look.card(page);
         c.addView(look.line(look.badge("warn", on ? Look.CRIMSON : look.grey, 40), Trouble.name(kind), (on ? "ยังไม่หาย · " : "") + l.size() + " ครั้ง · ล่าสุด " + Trouble.when(Trouble.last(l)), null));
         String helped = Trouble.helped(l), pattern = Trouble.pattern(l);
-        part(c, helped == null ? "ลองทำ" : "เคยหายด้วย", helped == null ? Trouble.advice(kind) : helped);
+        part(c, helped == null ? "ลองทำ" : "เคยกลับมาใช้ได้หลังจาก", helped == null ? Trouble.advice(kind) : helped);
         if (pattern != null) part(c, "มักเกิด", pattern);
 
         JSONObject asked = Trouble.asked(l);
         if (asked != null) {
-            c.addView(look.text("ครั้งวันที่ " + Trouble.when(asked.optLong("start")) + " หายเพราะอะไร?", 16, look.text, true), look.below(14));
-            for (String f : Trouble.FIXES) c.addView(look.button(f, false, () -> { Trouble.answered(this, kind, f); recreate(); }), look.below(6));
-            c.addView(look.button("ไม่แน่ใจ", false, () -> { Trouble.answered(this, kind, null); recreate(); }), look.below(6));
+            long which = asked.optLong("start");
+            c.addView(look.text("ครั้ง " + Trouble.when(which) + " ก่อนกลับมาใช้ได้ คุณทำอะไร?", 16, look.text, true), look.below(14));
+            c.addView(look.button("เลือกคำตอบ", true, () -> {
+                String[] choices = java.util.Arrays.copyOf(Trouble.FIXES, Trouble.FIXES.length + 1);
+                choices[choices.length - 1] = "ไม่แน่ใจ";
+                look.choose("ก่อนกลับมาใช้ได้ คุณทำอะไร?", choices, i -> { Trouble.answered(this, kind, which, i < Trouble.FIXES.length ? choices[i] : null); recreate(); });
+            }), look.below(8));
         }
         TextView more = look.text("", 14, look.sub, false);
         StringBuilder s = new StringBuilder();
@@ -76,19 +78,10 @@ public class TroubleActivity extends Activity {
     }
 
     private void copy() {
-        getSystemService(ClipboardManager.class).setPrimaryClip(ClipData.newPlainText("TS Switch", Trouble.report(this)));
+        getSystemService(ClipboardManager.class).setPrimaryClip(ClipData.newPlainText("TS Switch", Trouble.report(this, true)));
         look.buzz(getWindow().getDecorView());
         // Android 13 and later show by themselves that something was copied.
     }
 
-    /** Hands the report to the Claude app on this phone. Nothing is sent until the person presses send there. */
-    private void claude() {
-        String words = "ช่วยวิเคราะห์ปัญหาของแอป TS Switch จากรายงานนี้ แยกสิ่งที่ยืนยันได้ออกจากสิ่งที่คาดเดา แล้วบอกว่าควรลองทำอะไรก่อน ตอบเป็นภาษาไทยสั้นๆ\n\n" + Trouble.report(this);
-        Intent send = new Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, words);
-        try {
-            startActivity(new Intent(send).setPackage(CLAUDE));
-        } catch (ActivityNotFoundException none) {
-            startActivity(Intent.createChooser(send, "ส่งรายงานไปที่"));
-        }
-    }
+    private void claude() { startActivity(new Intent(this, ReportActivity.class)); }
 }

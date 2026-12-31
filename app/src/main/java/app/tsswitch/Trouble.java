@@ -24,7 +24,7 @@ import org.json.JSONObject;
 final class Trouble {
     static final String NO_ANSWER = "no_answer", NOT_CLOSED = "not_closed", SILENT = "silent", HELD = "held", STOPPED = "stopped";
     /** How sure the reason or the remedy is. */
-    static final int UNKNOWN = 0, LIKELY = 1, SURE = 2, ASK = 3;
+    static final int UNKNOWN = 0, LIKELY = 1, SURE = 2, ASK = 3, SAID = 4;
     static final String[] FIXES = { "เปิด Tailscale เอง", "ออกจากระบบ Tailscale แล้วเข้าใหม่", "Force stop Tailscale", "รีสตาร์ตเครื่อง", "หายเอง ไม่ได้ทำอะไร" };
     private static final long DAY = 86400000L, KEEP = 90 * DAY;
     private static final int MOST = 300;
@@ -36,7 +36,7 @@ final class Trouble {
             case NO_ANSWER: return "Tailscale ไม่ตอบ";
             case NOT_CLOSED: return "ปิด VPN ไม่ลง";
             case SILENT: return "เข้าแอปแล้วไม่เปิด VPN ให้";
-            case HELD: return "เครื่องหยุด TS Switch ไว้ชั่วคราว";
+            case HELD: return "TS Switch ทำงานล่าช้า";
             default: return "TS Switch ถูกปิดกลางคัน";
         }
     }
@@ -55,7 +55,8 @@ final class Trouble {
         List<JSONObject> l = new ArrayList<>();
         try {
             JSONArray a = new JSONArray(Core.prefs(c).getString("trouble", "[]"));
-            for (int i = 0; i < a.length(); i++) l.add(a.getJSONObject(i));
+            long old = System.currentTimeMillis() - KEEP;
+            for (int i = 0; i < a.length(); i++) if (a.getJSONObject(i).optLong("start") >= old) l.add(a.getJSONObject(i));
         } catch (JSONException broken) { /* start again with nothing */ }
         return l;
     }
@@ -94,7 +95,7 @@ final class Trouble {
     static synchronized void past(Context c, String kind, String app, String reason, int sure, boolean plugged, long start) {
         List<JSONObject> l = all(c);
         JSONObject o = make(c, kind, app, reason, sure, plugged, start);
-        try { o.put("end", System.currentTimeMillis()).put("fix", "กลับมาทำงานเอง").put("fixSure", SURE); } catch (JSONException never) { /* plain values */ }
+        try { o.put("end", System.currentTimeMillis()).put("fix", "กลับมาทำงานเอง").put("fixSure", LIKELY); } catch (JSONException never) { /* plain values */ }
         l.add(o);
         keep(c, l);
     }
@@ -120,13 +121,13 @@ final class Trouble {
         if (found) keep(c, l);
     }
 
-    /** The person's answer to "what helped?", for the newest one still asked about. */
-    static synchronized void answered(Context c, String kind, String fix) {
+    /** The person's answer to "what did you do before it worked again?", for that one incident, known by when it began. */
+    static synchronized void answered(Context c, String kind, long start, String fix) {
         List<JSONObject> l = all(c);
         for (int i = l.size() - 1; i >= 0; i--) {
             JSONObject o = l.get(i);
-            if (!kind.equals(o.optString("kind")) || o.optInt("fixSure") != ASK) continue;
-            try { o.put("fix", fix == null ? "ไม่ทราบ" : fix).put("fixSure", fix == null ? UNKNOWN : SURE); } catch (JSONException never) { /* plain values */ }
+            if (!kind.equals(o.optString("kind")) || o.optLong("start") != start || o.optInt("fixSure") != ASK) continue;
+            try { o.put("fix", fix == null ? "ไม่ทราบ" : fix).put("fixSure", fix == null ? UNKNOWN : SAID); } catch (JSONException never) { /* plain values */ }
             break;
         }
         keep(c, l);
@@ -154,12 +155,12 @@ final class Trouble {
     static boolean goesOn(List<JSONObject> g) { for (JSONObject o : g) if (o.optLong("end") == 0) return true; return false; }
     static long last(List<JSONObject> g) { long t = 0; for (JSONObject o : g) t = Math.max(t, o.optLong("start")); return t; }
 
-    /** What has helped most often, by what is certain only; null if nothing is known. */
+    /** What the person most often did before it worked again. That it came after is known; that it was the reason is not. */
     static String helped(List<JSONObject> g) {
         Map<String, Integer> n = new HashMap<>();
         for (JSONObject o : g) {
             String f = o.optString("fix");
-            if (o.optInt("fixSure") == SURE && !f.isEmpty() && !f.equals(FIXES[4]) && !f.equals("กลับมาทำงานเอง")) n.merge(f, 1, Integer::sum);
+            if (o.optInt("fixSure") == SAID && !f.isEmpty() && !f.equals(FIXES[4])) n.merge(f, 1, Integer::sum);
         }
         String best = null;
         for (Map.Entry<String, Integer> e : n.entrySet()) if (best == null || e.getValue() > n.get(best)) best = e.getKey();
@@ -196,8 +197,9 @@ final class Trouble {
         if (idle >= 0) s.append(" · ไม่ได้ใช้ VPN มา ").append(span(idle * 60));
         s.append("\n").append(o.optInt("sure") == SURE ? "สาเหตุ: " : o.optInt("sure") == LIKELY ? "น่าจะเพราะ: " : "ยังไม่ทราบสาเหตุ: ").append(o.optString("why"));
         if (end == 0) s.append("\nยังไม่หาย");
-        else s.append("\nหายใน ").append(span((end - o.optLong("start")) / 1000)).append(o.optInt("fixSure") == ASK ? " · ยังไม่ได้บอกว่าหายเพราะอะไร"
-                : o.optInt("fixSure") == LIKELY ? " · น่าจะเพราะ" + o.optString("fix") : " · " + o.optString("fix"));
+        else s.append("\nกลับมาใช้ได้ใน ").append(span((end - o.optLong("start")) / 1000)).append(o.optInt("fixSure") == ASK ? " · ยังไม่ได้บอกว่าทำอะไรก่อนหาย"
+                : o.optInt("fixSure") == SAID ? " · คุณบอกว่า: " + o.optString("fix")
+                : o.optInt("fixSure") == LIKELY ? " · น่าจะ: " + o.optString("fix") : " · " + o.optString("fix"));
         return s.toString();
     }
 
@@ -206,21 +208,31 @@ final class Trouble {
     }
 
     /** Everything needed to look into it, as plain text. The person reads it before it goes anywhere. */
-    static String report(Context c) {
+    static String report(Context c, boolean hide) {
+        String all = report(c);
+        if (!hide) return all;
+        java.util.Set<String> open = Core.apps(c), close = Core.barred(c);
+        List<String[]> names = Core.launchable(c);
+        names.sort((x, y) -> y[1].length() - x[1].length()); // a long name before a short one inside it
+        for (String[] r : names) if (!r[1].isEmpty())
+            all = all.replaceAll("(?<![\\p{L}\\p{N}])" + java.util.regex.Pattern.quote(r[1]) + "(?![\\p{L}\\p{N}])", open.contains(r[0]) ? "[แอปที่เปิด VPN]" : close.contains(r[0]) ? "[แอปที่ปิด VPN]" : "[แอปอื่น]");
+        return all;
+    }
+
+    private static String report(Context c) {
         StringBuilder s = new StringBuilder("รายงานปัญหา TS Switch · ").append(when(System.currentTimeMillis())).append("\n");
         s.append("TS Switch ").append(version(c, c.getPackageName())).append(" · Tailscale ").append(version(c, Core.TAILSCALE)).append(" · Android ").append(android.os.Build.VERSION.RELEASE).append(" · ").append(android.os.Build.MODEL).append("\n");
         int tunnel = Core.tunnel(c);
         s.append("อัตโนมัติ ").append(Core.on(c) ? "เปิด" : "ปิด").append(" · สิทธิ์ดูแอป ").append(Core.mayWatch(c) ? "มี" : "ไม่มี").append(" · VPN ").append(tunnel == Core.TAILSCALE_VPN ? "เปิด" : tunnel == Core.NO_VPN ? "ปิด" : tunnel == Core.OTHER_VPN ? "เป็นของแอปอื่น" : "ยังไม่รู้").append(" · เปิดตอนชาร์จ ").append(Core.whileCharging(c) ? "เปิด" : "ปิด").append(" · ").append(net(c)).append("\n");
-        List<String> open = new ArrayList<>();
-        for (String p : Core.apps(c)) open.add(Core.name(c, p));
-        s.append("แอปที่เปิด VPN: ").append(String.join(", ", open)).append(" · แอปที่ปิด VPN เสมอ ").append(Core.barred(c).size()).append(" แอป\n");
+        java.util.Set<String> open = Core.apps(c);
+        s.append("รายการเปิด VPN ").append(open.size()).append(" แอป · รายการปิด VPN เสมอ ").append(Core.barred(c).size()).append(" แอป\n");
         Map<String, List<JSONObject>> g = groups(c);
         if (g.isEmpty()) s.append("\nยังไม่พบปัญหา\n");
         for (Map.Entry<String, List<JSONObject>> e : g.entrySet()) {
             List<JSONObject> l = e.getValue();
             s.append("\n## ").append(name(e.getKey())).append(" · ").append(l.size()).append(" ครั้ง").append(goesOn(l) ? " · ยังไม่หาย" : "").append("\n");
             if (pattern(l) != null) s.append("รูปแบบ: ").append(pattern(l).replace("\n", "; ")).append("\n");
-            if (helped(l) != null) s.append("เคยหายด้วย: ").append(helped(l)).append("\n");
+            if (helped(l) != null) s.append("เคยกลับมาใช้ได้หลังจาก: ").append(helped(l)).append("\n");
             for (int i = l.size() - 1; i >= Math.max(0, l.size() - 8); i--) s.append("- ").append(line(l.get(i)).replace("\n", " | ")).append("\n");
         }
         s.append("\n## กิจกรรมล่าสุด\n");
