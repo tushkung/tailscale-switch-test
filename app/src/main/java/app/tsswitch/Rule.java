@@ -96,7 +96,7 @@ final class Rule {
             if (want && sent == CONNECT) asked = true;
             return NONE;
         }
-        if (want && !up && !asked && !stuck && now - downAt >= REST_MS) {
+        if (want && !up && !asked && !stuck && now - downAt >= REST_MS && now >= blinkUntil) {
             asked = true;
             ours = true;
             lateUntil = now + LATE_MS;

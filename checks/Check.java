@@ -121,5 +121,10 @@ public class Check {
         must(disconnects == 3, "something keeps opening it: given up after three");
         bank = false; pass(1000, false, false); bank = true; pass(250, false, false); bank = false;
         must(disconnects == 4, "and tried again at the next visit");
+
+        fresh(); pass(500, true, false); up = true; pass(500, true, false); up = false; pass(500, true, false); pass(500, false, false); pass(4000, true, false);
+        must(connects == 1, "left and came back while it blinks: not asked again yet");
+        pass(10000, true, false);
+        must(connects == 2, "asked once it is clear that it stays down");
     }
 }

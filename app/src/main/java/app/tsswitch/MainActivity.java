@@ -176,6 +176,7 @@ public class MainActivity extends Activity {
                         Set<String> now = Core.barred(this);
                         if (checked) now.add(r[0]); else now.remove(r[0]);
                         Core.barred(this, now);
+                        place(box, checked ? banks : more, checked ? r[1] + " ย้ายขึ้นไปอยู่ด้านบนแล้ว" : r[1] + " เอาออกแล้ว");
                     });
                     (barred.contains(r[0]) ? banks : more).addView(box);
                 }
@@ -186,6 +187,11 @@ public class MainActivity extends Activity {
                 banks.addView(edit);
                 banks.addView(more);
                 list.removeAllViews();
+                LinearLayout top = new LinearLayout(this), rest = new LinearLayout(this);
+                top.setOrientation(LinearLayout.VERTICAL);
+                rest.setOrientation(LinearLayout.VERTICAL);
+                list.addView(top);
+                list.addView(rest);
                 for (String[] r : rows) {
                     CheckBox box = new CheckBox(this);
                     box.setText(r[1]);
@@ -194,11 +200,22 @@ public class MainActivity extends Activity {
                         Set<String> now = Core.apps(this);
                         if (checked) now.add(r[0]); else now.remove(r[0]);
                         Core.apps(this, now);
+                        place(box, checked ? top : rest, checked ? r[1] + " ย้ายขึ้นไปอยู่ด้านบนแล้ว" : r[1] + " เอาออกแล้ว");
                     });
-                    list.addView(box);
+                    (chosen.contains(r[0]) ? top : rest).addView(box);
                 }
             });
         }).start();
+    }
+
+    /** Moves a box to its place by name among the boxes of its new list, and says so, since it leaves the finger. */
+    private void place(CheckBox box, LinearLayout to, String words) {
+        ((LinearLayout) box.getParent()).removeView(box);
+        int at = 0;
+        while (at < to.getChildCount() && to.getChildAt(at) instanceof CheckBox
+                && ((CheckBox) to.getChildAt(at)).getText().toString().compareToIgnoreCase(box.getText().toString()) < 0) at++;
+        to.addView(box, at);
+        android.widget.Toast.makeText(this, words, android.widget.Toast.LENGTH_SHORT).show();
     }
 
     private static int rank(String pkg, Set<String> chosen) {
