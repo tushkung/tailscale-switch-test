@@ -38,7 +38,8 @@ public class WatchService extends Service {
     private final Runnable tick = this::tick;
 
     private String front;
-    private long frontAt, since, offAt, unknownAt;
+    private long frontAt, since, offAt, unknownAt, dueAt;
+    private String said = "";
     private Rule rule;
     private boolean started;
     private String shown = "";
@@ -93,6 +94,7 @@ public class WatchService extends Service {
     }
 
     private void soon(long ms) {
+        dueAt = power.isInteractive() ? SystemClock.elapsedRealtime() + ms : 0;
         h.removeCallbacks(tick);
         h.postDelayed(tick, ms);
     }
@@ -137,6 +139,9 @@ public class WatchService extends Service {
 
     private void tick() {
         long now = SystemClock.elapsedRealtime();
+        // Asked to look again within half a second, and it was much longer: the phone held this app still meanwhile.
+        if (dueAt > 0 && now - dueAt > 5000) Core.say(this, "เครื่องหยุด TS Switch ไว้ " + (now - dueAt) / 1000 + " วินาที");
+        dueAt = 0;
         int tunnel = Core.tunnel(this);
         // A VPN that is just coming up has no address yet: wait to see whose it is, but not for ever.
         if (tunnel != Core.UNKNOWN_VPN) unknownAt = 0;
@@ -163,6 +168,13 @@ public class WatchService extends Service {
         }
 
         int act = rule.step(now, want, tunnel == Core.TAILSCALE_VPN, screen && Core.TAILSCALE.equals(front), barred);
+        // A chosen app is in front, the VPN is down, and nothing is asked: say why, once for each reason.
+        String why = "";
+        if (on && screen && act != Rule.CONNECT && rule.sent == Rule.NONE && tunnel != Core.TAILSCALE_VPN && front != null && Core.apps(this).contains(front))
+            why = locks.isKeyguardLocked() ? "" : barred ? "อยู่ในรายการปิด VPN ด้วย" : Core.pausedUntil(this) > System.currentTimeMillis() ? "พักอยู่" : tunnel == Core.OTHER_VPN ? "มี VPN อื่น หรือยังไม่รู้ว่าเป็นของใคร"
+                    : rule.stuck ? "ครั้งก่อน Tailscale ไม่ตอบ" : !Core.installed(this) ? "ไม่พบแอป Tailscale" : rule.wasAsked() ? "VPN เพิ่งถูกปิดระหว่างใช้แอปนี้" : "";
+        if (!why.isEmpty() && !why.equals(said)) Core.say(this, Core.name(this, front) + " อยู่บนจอแต่ไม่สั่งเปิด: " + why);
+        said = why;
         // Kept before the command goes out, so that a tunnel asked for is known as ours even if this is stopped now.
         if (rule.ours != ours || rule.stuck != stuck || rule.sent != due) Core.keep(this, rule.ours, rule.stuck, rule.sent);
         if (act != Rule.NONE) Core.ask(this, act == Rule.CONNECT);

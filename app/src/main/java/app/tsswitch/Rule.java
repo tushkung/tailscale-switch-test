@@ -123,6 +123,8 @@ final class Rule {
         return 0;
     }
 
+    boolean wasAsked() { return asked; }
+
     /** Is there something left to see through before the watching may stop? */
     boolean busy() { return sent != NONE || ours && !(up && closeFailed); }
 }
