@@ -101,13 +101,20 @@ public class AppsActivity extends Activity {
     }
 
     private void turn(View v, String[] r) {
+        boolean elsewhere = !chosen().contains(r[0]) && (barred ? Core.apps(this) : Core.barred(this)).contains(r[0]);
+        if (!elsewhere) { change(v, r); return; }
+        // The same app cannot both open and close the VPN: moving it changes the other rule, so it is asked.
+        look.ask("ย้าย " + r[1] + "?", barred ? r[1] + " อยู่ในรายการเปิด VPN ถ้าย้ายมา จะปิด VPN ทุกครั้งที่เข้าแอปนี้"
+                : r[1] + " อยู่ในรายการปิด VPN เสมอ ถ้าย้ายมา จะเปิด VPN ทุกครั้งที่เข้าแอปนี้", "ย้าย", () -> change(v, r));
+    }
+
+    private void change(View v, String[] r) {
         look.buzz(v);
         Set<String> now = chosen();
         boolean add = !now.contains(r[0]);
         String words = add ? "เลือก " + r[1] + " แล้ว" : "เอา " + r[1] + " ออกแล้ว";
         if (add) now.add(r[0]); else now.remove(r[0]);
         keep(now, barred);
-        // The same app cannot both open and close the VPN.
         Set<String> other = barred ? Core.apps(this) : Core.barred(this);
         if (add && other.remove(r[0])) { keep(other, !barred); words += " และเอาออกจากอีกรายการ"; }
         Toast.makeText(this, words, Toast.LENGTH_SHORT).show();
@@ -144,7 +151,8 @@ public class AppsActivity extends Activity {
             }
             boolean on = chosen().contains(r[0]);
             ((ImageView) line.getChildAt(0)).setImageDrawable(icons.get(r[0]));
-            ((TextView) line.getChildAt(1)).setText(r[1]);
+            boolean elsewhere = (barred ? Core.apps(AppsActivity.this) : Core.barred(AppsActivity.this)).contains(r[0]);
+            ((TextView) line.getChildAt(1)).setText(elsewhere ? r[1] + (barred ? "\nอยู่ในรายการเปิด VPN" : "\nอยู่ในรายการปิด VPN เสมอ") : r[1]);
             FrameLayout tick = (FrameLayout) line.getChildAt(2);
             tick.removeAllViews();
             if (on) tick.addView(look.badge("tick", look.accent, 26), new FrameLayout.LayoutParams(look.dp(26), look.dp(26)));

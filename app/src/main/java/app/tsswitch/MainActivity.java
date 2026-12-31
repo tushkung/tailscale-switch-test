@@ -78,8 +78,8 @@ public class MainActivity extends Activity {
         section(b, "shield", Look.AMBER, "แอปที่ปิด VPN เสมอ", closes, closeIcons, () -> startActivity(new Intent(this, AppsActivity.class).putExtra("barred", true)));
 
         LinearLayout c = look.card(page);
-        c.addView(look.line(look.badge("plug", Look.MINT, 40), "สำรองรูปตอนกลางคืน", "เปิด VPN ตอนชาร์จและปิดจอ",
-                look.toggle(Core.whileCharging(this), "สำรองรูปตอนกลางคืน", on -> {
+        c.addView(look.line(look.badge("plug", Look.MINT, 40), "เชื่อมต่อขณะชาร์จ", "เปิด VPN ตอนปิดจอ ให้สำรองรูปได้",
+                look.toggle(Core.whileCharging(this), "เชื่อมต่อขณะชาร์จ", on -> {
                     Core.prefs(this).edit().putBoolean("charging", on).commit();
                     if (Core.on(this)) Core.start(this);
                 })));
@@ -119,9 +119,11 @@ public class MainActivity extends Activity {
         else if (!watch) { state = "right"; color = Look.AMBER; head = "ยังขาดสิทธิ์ 1 อย่าง"; words = "ต้องให้ดูได้ว่าแอปไหนอยู่บนจอ ไม่มีอะไรถูกส่งออกจากเครื่อง"; }
         else if (stuck) { state = "stuck"; color = Look.CRIMSON; head = "Tailscale ไม่ตอบ"; words = "หยุดสั่งไว้แล้ว เปิด Tailscale ดู ถ้าค้างที่ Starting ให้ออกจากระบบแล้วเข้าใหม่"; }
         else if (Core.due(this) == Rule.CONNECT) { state = "wait"; color = Look.SKY; head = "กำลังเปิด VPN"; words = "รอ Tailscale ตอบ"; }
+        else if (Core.due(this) == Rule.DISCONNECT) { state = "closing"; color = Look.SKY; head = "กำลังปิด VPN"; words = "รอ Tailscale ปิด"; }
+        else if (tunnel == Core.UNKNOWN_VPN) { state = "unknown"; color = look.grey; head = "กำลังตรวจสอบ VPN"; words = "ยังไม่รู้ว่าเป็น VPN ของแอปไหน"; }
         else if (tunnel == Core.OTHER_VPN) { state = "other"; color = Look.AMBER; head = "มี VPN อื่นเปิดอยู่"; words = "จะไม่สั่ง Tailscale จนกว่า VPN นั้นจะปิด"; }
         else if (up) { state = "up" + ours + paused; color = Look.MINT; head = "VPN เปิดอยู่"; words = !on ? "ระบบอัตโนมัติปิดอยู่ จะไม่ปิดให้" : paused ? "พักอยู่ จะปิดให้เฉพาะตอนเข้าแอปธนาคาร" : ours ? "เปิดให้อัตโนมัติ เลิกใช้แล้วจะปิดให้" : "คุณเปิดเอง จะปิดให้เฉพาะตอนเข้าแอปธนาคาร"; }
-        else if (paused) { state = "pause"; color = Look.VIOLET; head = "พักอยู่"; words = "VPN ปิดอยู่ และจะไม่เปิดให้ระหว่างพัก"; }
+        else if (paused) { state = "pause"; color = Look.VIOLET; head = "พักอยู่"; words = "VPN ปิดอยู่ ระหว่างพักจะไม่เปิดหรือปิดให้ ยกเว้นตอนเข้าแอปธนาคาร"; }
         else { state = "down" + on; color = look.grey; head = "VPN ปิดอยู่"; words = on ? "พร้อมเปิดเมื่อเข้าแอปที่เลือก" : "ระบบอัตโนมัติปิดอยู่"; }
 
         if (!state.equals(shown)) {
@@ -130,7 +132,7 @@ public class MainActivity extends Activity {
             title.setText(head);
             why.setText(words);
             mark.removeAllViews();
-            if (state.equals("wait")) {
+            if (state.equals("wait") || state.equals("closing") || state.equals("unknown")) {
                 ProgressBar turning = new ProgressBar(this);
                 turning.setIndeterminateTintList(android.content.res.ColorStateList.valueOf(color));
                 mark.addView(turning, new FrameLayout.LayoutParams(look.dp(48), look.dp(48), android.view.Gravity.CENTER));

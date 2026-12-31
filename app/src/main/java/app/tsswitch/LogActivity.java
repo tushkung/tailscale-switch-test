@@ -35,7 +35,7 @@ public class LogActivity extends Activity {
             card.addView(r);
         }
         if (card == null) { look.card(page).addView(look.text("ยังไม่มีกิจกรรม", 16, look.sub, false)); return; }
-        page.addView(look.button("ล้างประวัติ", false, () -> { Core.prefs(this).edit().remove("log").commit(); recreate(); }), look.below(20));
+        page.addView(look.button("ล้างประวัติ", false, () -> look.ask("ล้างประวัติ?", "บันทึกทั้งหมดในหน้านี้จะหายไป เอากลับมาไม่ได้", "ล้าง", () -> { Core.prefs(this).edit().remove("log").commit(); recreate(); })), look.below(20));
     }
 
     private static int color(Look look, String w) {

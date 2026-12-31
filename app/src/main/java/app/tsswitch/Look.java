@@ -189,6 +189,12 @@ final class Look {
         return r;
     }
 
+    /** Asks before something that would be a surprise. */
+    void ask(String title, String words, String yes, Runnable act) {
+        new android.app.AlertDialog.Builder(a, dark ? android.R.style.Theme_DeviceDefault_Dialog_Alert : android.R.style.Theme_DeviceDefault_Light_Dialog_Alert)
+                .setTitle(title).setMessage(words).setPositiveButton(yes, (d, w) -> act.run()).setNegativeButton("ยกเลิก", null).show();
+    }
+
     void buzz(View v) { if (Core.buzzes(a)) v.performHapticFeedback(HapticFeedbackConstants.CONFIRM); }
 
     /** A page with a way back (unless it is the first), a title, and room for cards. */

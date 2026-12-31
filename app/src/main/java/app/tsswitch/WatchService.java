@@ -207,6 +207,8 @@ public class WatchService extends Service {
         if (rule.sent != Rule.NONE) soon(WAIT_MS);
         // Also at night, when the tunnel just went down by itself: is it only blinking?
         else if (screen || rule.busy() && (!want || !up)) soon(up ? WAIT_MS : LOOK_MS);
+        // The rest ends with the screen off: look then, or the VPN would stay up until the screen comes on.
+        else if (on && up && Core.pausedUntil(this) > System.currentTimeMillis()) soon(Math.min(IDLE_MS, Core.pausedUntil(this) - System.currentTimeMillis() + 500));
         else if (night && plugged) soon(rested ? IDLE_MS : OFF_MS - (now - offAt) + 100);
         // Otherwise nothing is due until the screen comes on or the charger changes; those wake this up.
     }

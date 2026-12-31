@@ -99,6 +99,9 @@ public class PagesTest {
         View row = byDescription(all, "Photos");
         Assert.assertNotNull(row);
         row.performClick();
+        Assert.assertTrue("nothing moves before it is agreed", Core.apps(c).contains("demo.photos"));
+        org.robolectric.shadows.ShadowAlertDialog.getLatestAlertDialog().getButton(android.content.DialogInterface.BUTTON_POSITIVE).performClick();
+        settle();
         Assert.assertTrue(Core.barred(c).contains("demo.photos"));
         Assert.assertFalse(Core.apps(c).contains("demo.photos"));
     }
