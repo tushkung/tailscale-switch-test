@@ -37,7 +37,7 @@ public class SettingsActivity extends Activity {
         look.press(c, 20, () -> startActivity(new Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS)));
 
         LinearLayout e = look.card(page);
-        e.addView(look.line(null, "ข้อมูลแอปและแบตเตอรี่", "ให้เลือก Allow background activity ในหน้า Battery usage", look.sign("next", look.grey, 20)));
+        e.addView(look.line(null, "ข้อมูลแอปและแบตเตอรี่", "Battery usage ต้องเป็น Allow background activity", look.sign("next", look.grey, 20)));
         look.press(e, 20, () -> startActivity(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:" + getPackageName()))));
 
         String version = "";

@@ -59,6 +59,8 @@ public class PagesTest {
         p.packageName = pkg;
         p.applicationInfo = a;
         shadowOf(c.getPackageManager()).installPackage(p);
+        int color = 0xFF000000 | (pkg.hashCode() * 31 & 0xFFFFFF);
+        shadowOf(c.getPackageManager()).setApplicationIcon(pkg, new android.graphics.drawable.ColorDrawable(color));
         ResolveInfo r = new ResolveInfo();
         r.activityInfo = new ActivityInfo();
         r.activityInfo.packageName = pkg;

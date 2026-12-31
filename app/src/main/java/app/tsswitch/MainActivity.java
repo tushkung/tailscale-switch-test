@@ -78,7 +78,7 @@ public class MainActivity extends Activity {
         section(b, "shield", Look.AMBER, "แอปที่ปิด VPN เสมอ", closes, closeIcons, () -> startActivity(new Intent(this, AppsActivity.class).putExtra("barred", true)));
 
         LinearLayout c = look.card(page);
-        c.addView(look.line(look.badge("plug", Look.MINT, 40), "สำรองรูปตอนกลางคืน", "เปิด VPN เมื่อเสียบชาร์จและปิดจอครบ 1 นาที",
+        c.addView(look.line(look.badge("plug", Look.MINT, 40), "สำรองรูปตอนกลางคืน", "เปิด VPN ตอนชาร์จและปิดจอ",
                 look.toggle(Core.whileCharging(this), "สำรองรูปตอนกลางคืน", on -> {
                     Core.prefs(this).edit().putBoolean("charging", on).commit();
                     if (Core.on(this)) Core.start(this);
@@ -160,7 +160,7 @@ public class MainActivity extends Activity {
     private static String brief(String line) {
         if (line.length() < 16) return line;
         String day = line.substring(0, 5), today = new SimpleDateFormat("dd/MM", Locale.US).format(new Date());
-        return (day.equals(today) ? "" : day + " ") + line.substring(6, 11) + "  " + line.substring(16);
+        return (day.equals(today) ? "" : day + " ") + line.substring(6, 11) + "  " + line.substring(16).replaceAll(" \\([^)]*\\)$", "");
     }
 
     private void actions() {

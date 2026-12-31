@@ -156,10 +156,23 @@ final class Look {
         s.setContentDescription(says);
         int[][] states = { { android.R.attr.state_checked }, { } };
         s.setThumbTintList(new ColorStateList(states, new int[] { accent, dark ? 0xFFB2AFC4 : 0xFFFFFFFF }));
-        s.setTrackTintList(new ColorStateList(states, new int[] { tint(accent, 0x66), dark ? 0xFF4A485A : 0xFFB9BAC8 }));
+        // The phone's own track is mostly see-through; this one is drawn whole.
+        s.setTrackTintList(null);
+        s.setTrackDrawable(track());
         s.setMinHeight(dp(48));
         s.setOnCheckedChangeListener((v, now) -> { buzz(v); act.accept(now); });
         return s;
+    }
+
+    private Drawable track() {
+        android.graphics.drawable.StateListDrawable both = new android.graphics.drawable.StateListDrawable();
+        int[] colors = { dark ? 0xFF6A55B0 : 0xFFBFA5F7, dark ? 0xFF4A485A : 0xFFB9BAC8 };
+        for (int i = 0; i < 2; i++) {
+            GradientDrawable g = round(colors[i], 12);
+            g.setSize(dp(44), dp(20));
+            both.addState(i == 0 ? new int[] { android.R.attr.state_checked } : new int[0], new android.graphics.drawable.InsetDrawable(g, dp(2), dp(4), dp(2), dp(4)));
+        }
+        return both;
     }
 
     /** Sign, title and explanation at the left, and whatever is given at the right. */
