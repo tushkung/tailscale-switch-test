@@ -123,6 +123,9 @@ final class Rule {
         return 0;
     }
 
+    /** Forgets that this visit was already seen, when nothing is due. Used once when a chosen app is in front and nothing happens. */
+    void lookAgain() { if (sent == NONE && !stuck) asked = false; }
+
     boolean wasAsked() { return asked; }
 
     /** Is there something left to see through before the watching may stop? */

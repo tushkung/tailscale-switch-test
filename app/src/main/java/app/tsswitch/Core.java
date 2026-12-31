@@ -23,7 +23,7 @@ import java.util.Set;
 /** What is kept on the phone (the switch, the chosen apps, the last lines of what happened) and the two commands. */
 final class Core {
     static final String TAILSCALE = "com.tailscale.ipn";
-    private static final int LINES = 60;
+    private static final int LINES = 300;
     static volatile Runnable onChange;
 
     private Core() { }

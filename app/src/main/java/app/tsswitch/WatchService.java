@@ -38,7 +38,7 @@ public class WatchService extends Service {
     private final Runnable tick = this::tick;
 
     private String front;
-    private long frontAt, since, offAt, unknownAt, dueAt;
+    private long frontAt, since, offAt, unknownAt, dueAt, silentAt, aliveAt;
     private String said = "";
     private Rule rule;
     private boolean started;
@@ -77,15 +77,26 @@ public class WatchService extends Service {
         m.createNotificationChannel(new NotificationChannel("watch", "กำลังเฝ้าดู", NotificationManager.IMPORTANCE_MIN));
         m.createNotificationChannel(new NotificationChannel("trouble", "Tailscale ไม่ตอบ", NotificationManager.IMPORTANCE_HIGH));
         startForeground(1, note("กำลังเฝ้าดู"), ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE);
-        if (!started) { started = true; Core.say(this, "เริ่มเฝ้าดู"); }
+        if (!started) { started = true; Core.say(this, "เริ่มเฝ้าดู"); h.post(this::wasStopped); }
         soon(0);
         return START_STICKY;
     }
 
     @Override public void onDestroy() {
         unregisterReceiver(events);
+        // Ended in an orderly way: not "stopped in the middle".
+        Core.prefs(this).edit().putLong("alive", 0).commit();
         thread.quitSafely();
         super.onDestroy();
+    }
+
+    /** Was this ended in the middle, not by a restart of the phone, an update or the switch? */
+    private void wasStopped() {
+        long alive = Core.prefs(this).getLong("alive", 0), now = System.currentTimeMillis(), gone = now - alive;
+        boolean same = Trouble.version(this, getPackageName()).equals(Core.prefs(this).getString("ran", ""));
+        if (Core.on(this) && alive > 0 && same && gone > 120000 && gone < SystemClock.elapsedRealtime())
+            Trouble.past(this, Trouble.STOPPED, null, "หยุดไประหว่าง " + Trouble.when(alive) + " ถึง " + Trouble.when(now) + " โดยไม่ได้รีสตาร์ตเครื่องหรืออัปเดต", Trouble.LIKELY, plugged(), alive);
+        Core.prefs(this).edit().putString("ran", Trouble.version(this, getPackageName())).apply();
     }
 
     private Notification note(String text) {
@@ -127,6 +138,13 @@ public class WatchService extends Service {
         return b != null && b.getIntExtra(BatteryManager.EXTRA_PLUGGED, 0) != 0;
     }
 
+    /** What helped before, or else what is worth trying. */
+    private String advice(String kind) {
+        java.util.List<org.json.JSONObject> l = Trouble.groups(this).get(kind);
+        String helped = l == null ? null : Trouble.helped(l);
+        return helped == null ? Trouble.advice(kind) : "ครั้งก่อนหายด้วย: " + helped;
+    }
+
     /** Says it where it is seen; a tap opens Tailscale. */
     private void trouble(String title, String text) {
         if (!Core.notifies(this)) return;
@@ -140,7 +158,10 @@ public class WatchService extends Service {
     private void tick() {
         long now = SystemClock.elapsedRealtime();
         // Asked to look again within half a second, and it was much longer: the phone held this app still meanwhile.
-        if (dueAt > 0 && now - dueAt > 5000) Core.say(this, "เครื่องหยุด TS Switch ไว้ " + (now - dueAt) / 1000 + " วินาที");
+        if (dueAt > 0 && now - dueAt > 5000) {
+            Core.say(this, "เครื่องหยุด TS Switch ไว้ " + (now - dueAt) / 1000 + " วินาที");
+            if (now - dueAt > 15000) Trouble.past(this, Trouble.HELD, null, "ตั้งเวลาไว้ไม่ถึง 1 วินาที แต่ได้ทำงานอีกทีหลัง " + Trouble.span((now - dueAt) / 1000), Trouble.SURE, plugged(), System.currentTimeMillis() - (now - dueAt));
+        }
         dueAt = 0;
         int tunnel = Core.tunnel(this);
         // A VPN that is just coming up has no address yet: wait to see whose it is, but not for ever.
@@ -179,6 +200,36 @@ public class WatchService extends Service {
         if (rule.ours != ours || rule.stuck != stuck || rule.sent != due) Core.keep(this, rule.ours, rule.stuck, rule.sent);
         if (act != Rule.NONE) Core.ask(this, act == Rule.CONNECT);
 
+        String at = front == null || !screen ? "" : Core.name(this, front);
+        if (rule.event == Rule.UP || rule.event == Rule.UP_NOT_OURS) {
+            // Late but by itself, or the person did something in between that cannot be seen from here.
+            if (rule.event == Rule.UP) Trouble.end(this, Trouble.NO_ANSWER, "Tailscale ตอบช้า", Trouble.LIKELY);
+            else Trouble.end(this, Trouble.NO_ANSWER, "", Trouble.ASK);
+            Trouble.end(this, Trouble.SILENT, rule.event == Rule.UP ? "ตรวจใหม่แล้วสั่งเปิดได้" : Trouble.FIXES[0], rule.event == Rule.UP ? Trouble.LIKELY : Trouble.SURE);
+        }
+        if (rule.event == Rule.DOWN || rule.event == Rule.DOWN_NOT_OURS) {
+            Core.prefs(this).edit().putLong("lastUp", System.currentTimeMillis()).apply();
+            Trouble.end(this, Trouble.NOT_CLOSED, rule.event == Rule.DOWN ? "Tailscale ปิดช้า" : "ปิดเองหรือ Tailscale ปิดช้า", Trouble.LIKELY);
+        }
+        if (rule.event == Rule.NO_ANSWER) Trouble.begin(this, Trouble.NO_ANSWER, at, "สั่งเปิดแล้ว รอ 20 วินาที VPN ไม่ขึ้น", Trouble.UNKNOWN, plugged());
+        if (rule.event == Rule.NOT_CLOSED) Trouble.begin(this, Trouble.NOT_CLOSED, at, "สั่งปิดแล้ว รอ 10 วินาที VPN ยังอยู่", Trouble.UNKNOWN, plugged());
+
+        // A chosen app is in front, and for ten seconds nothing was asked and nothing explains it.
+        boolean silent = chosen && on && screen && act == Rule.NONE && rule.sent == Rule.NONE && !rule.stuck && tunnel != Core.TAILSCALE_VPN && !barred
+                && Core.pausedUntil(this) <= System.currentTimeMillis() && !(tunnel == Core.NO_VPN && rule.wasAsked());
+        if (!silent) silentAt = 0;
+        else if (silentAt == 0) silentAt = now;
+        else if (now - silentAt > 10000) {
+            silentAt = Long.MAX_VALUE / 2; // once for each visit
+            String cause = !Core.installed(this) ? "ไม่พบแอป Tailscale" : tunnel == Core.OTHER_VPN ? "มี VPN อื่นเปิดอยู่ หรือยังไม่รู้ว่าเป็นของใคร" : "ไม่มีเงื่อนไขไหนขวาง แต่ไม่ได้สั่ง";
+            Core.say(this, at + " อยู่บนจอ 10 วินาทีแล้วไม่ได้สั่งเปิด: " + cause);
+            Trouble.begin(this, Trouble.SILENT, at, cause, tunnel == Core.OTHER_VPN || !Core.installed(this) ? Trouble.SURE : Trouble.UNKNOWN, plugged());
+            rule.lookAgain();
+            front = null; frontAt = 0; since = System.currentTimeMillis() - 3600 * 1000L; // read anew which app is in front
+        }
+        if (!screen) { if (aliveAt != 0) { aliveAt = 0; Core.prefs(this).edit().putLong("alive", 0).apply(); } }
+        else if (System.currentTimeMillis() - aliveAt > 60000) { aliveAt = System.currentTimeMillis(); Core.prefs(this).edit().putLong("alive", aliveAt).apply(); }
+
         switch (rule.event) {
             case Rule.UP: Core.say(this, "VPN ขึ้นใน " + rule.took + " ms"); break;
             case Rule.UP_NOT_OURS: Core.say(this, "VPN ขึ้น (เปิดเอง ที่นี่จะไม่ปิดให้)"); break;
@@ -186,11 +237,11 @@ public class WatchService extends Service {
             case Rule.DOWN_NOT_OURS: Core.say(this, "VPN ปิด (ไม่ได้สั่งจากที่นี่)"); break;
             case Rule.NO_ANSWER:
                 Core.say(this, "Tailscale ไม่ตอบใน 20 วินาที หยุดสั่งแล้ว");
-                trouble("Tailscale ไม่ตอบ", "แตะเพื่อเปิด Tailscale ถ้าค้างที่ Starting ให้ออกจากระบบแล้วเข้าใหม่ TS Switch จะไม่สั่งซ้ำจนกว่า VPN จะขึ้นอีกครั้ง");
+                trouble("Tailscale ไม่ตอบ", advice(Trouble.NO_ANSWER) + " จะไม่สั่งซ้ำจนกว่า VPN จะขึ้นอีกครั้ง");
                 break;
             case Rule.NOT_CLOSED:
                 Core.say(this, "VPN ไม่ปิดใน 10 วินาที");
-                trouble("Tailscale ยังไม่ปิด", "แตะเพื่อเปิด Tailscale แล้วปิดเองก่อนเข้าแอปธนาคาร");
+                trouble("Tailscale ยังไม่ปิด", advice(Trouble.NOT_CLOSED));
                 break;
             default: break;
         }

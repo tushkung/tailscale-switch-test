@@ -92,6 +92,33 @@ public class PagesTest {
         draw(SettingsActivity.class, null, "8-settings-dark");
     }
 
+    @Test public void problems() throws Exception {
+        long now = System.currentTimeMillis(), hour = 3600000L;
+        for (int i = 4; i > 0; i--) {
+            Core.prefs(c).edit().putLong("lastUp", now - i * 26 * hour - hour / 2).commit();
+            Trouble.past(c, Trouble.HELD, null, "ตั้งเวลาไว้ไม่ถึง 1 วินาที แต่ได้ทำงานอีกทีหลัง 2 นาที", Trouble.SURE, false, now - i * 26 * hour);
+        }
+        Trouble.begin(c, Trouble.NO_ANSWER, "Photos", "สั่งเปิดแล้ว รอ 20 วินาที VPN ไม่ขึ้น", Trouble.UNKNOWN, false);
+        Trouble.begin(c, Trouble.NO_ANSWER, "Photos", "again", Trouble.UNKNOWN, false);
+        Assert.assertEquals("one thing that goes on is one incident", 1, Trouble.unsolved(c));
+        Trouble.end(c, Trouble.NO_ANSWER, "", Trouble.ASK);
+        Assert.assertNull("not known before it is answered", Trouble.helped(Trouble.groups(c).get(Trouble.NO_ANSWER)));
+        draw(TroubleActivity.class, null, "9-problems-ask");
+        Trouble.answered(c, Trouble.NO_ANSWER, Trouble.FIXES[1]);
+        Assert.assertEquals(Trouble.FIXES[1] + " (1 ครั้ง)", Trouble.helped(Trouble.groups(c).get(Trouble.NO_ANSWER)));
+        Trouble.begin(c, Trouble.NO_ANSWER, "Drive", "สั่งเปิดแล้ว รอ 20 วินาที VPN ไม่ขึ้น", Trouble.UNKNOWN, false);
+        Assert.assertTrue(Trouble.pattern(Trouble.groups(c).get(Trouble.HELD)).contains("4 จาก 4"));
+        Assert.assertNull("two are no pattern", Trouble.pattern(Trouble.groups(c).get(Trouble.NO_ANSWER)));
+        String report = Trouble.report(c);
+        Assert.assertTrue(report.contains("Tailscale ไม่ตอบ · 2 ครั้ง · ยังไม่หาย") && report.contains("## กิจกรรมล่าสุด"));
+        Core.prefs(c).edit().putInt("theme", 2).commit();
+        draw(TroubleActivity.class, null, "9-problems-dark");
+        draw(MainActivity.class, null, "9-main-dark");
+        Trouble.past(c, Trouble.STOPPED, null, "old", Trouble.LIKELY, false, now - 91 * 24 * hour);
+        Assert.assertNull("gone after 90 days", Trouble.groups(c).get(Trouble.STOPPED));
+    }
+    @Test public void noProblems() throws Exception { draw(TroubleActivity.class, null, "9-problems-none"); }
+
     @Test public void anAppIsInOneListOnly() throws Exception {
         AppsActivity a = Robolectric.buildActivity(AppsActivity.class, new Intent().putExtra("barred", true)).setup().get();
         settle();
