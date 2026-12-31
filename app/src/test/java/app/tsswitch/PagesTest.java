@@ -46,7 +46,7 @@ public class PagesTest {
         Core.apps(c, open);
         Core.barred(c, close);
         shadowOf(c.getSystemService(AppOpsManager.class)).setMode(AppOpsManager.OPSTR_GET_USAGE_STATS, android.os.Process.myUid(), c.getPackageName(), AppOpsManager.MODE_ALLOWED);
-        for (String s : new String[] { "เริ่มเฝ้าดู", "สั่งเปิด: Photos อยู่บนจอ", "VPN ขึ้นใน 409 ms", "สั่งปิด: ไม่ได้ใช้แอปที่เลือก (System Launcher)", "VPN ปิดใน 212 ms" }) Core.say(c, s);
+        for (String s : new String[] { "เริ่มเฝ้าดู", "สั่งเปิด: " + Core.marked(c, "demo.photos") + " อยู่บนจอ", "VPN ขึ้นใน 409 ms", "สั่งปิด: ไม่ได้ใช้แอปที่เลือก (" + Core.marked(c, "gone.app") + ")", "VPN ปิดใน 212 ms" }) Core.say(c, s);
         set("on", true);
     }
 
@@ -98,10 +98,12 @@ public class PagesTest {
             Core.prefs(c).edit().putLong("lastUp", now - i * 26 * hour - hour / 2).commit();
             Trouble.past(c, Trouble.HELD, null, "ตั้งเวลาไว้ไม่ถึง 1 วินาที แต่ได้ทำงานอีกทีหลัง 2 นาที", Trouble.SURE, false, now - i * 26 * hour);
         }
-        Trouble.begin(c, Trouble.NO_ANSWER, "Photos", "สั่งเปิดแล้ว รอ 20 วินาที VPN ไม่ขึ้น", Trouble.UNKNOWN, false);
-        Trouble.begin(c, Trouble.NO_ANSWER, "Photos", "again", Trouble.UNKNOWN, false);
+        long began = Trouble.begin(c, Trouble.NO_ANSWER, "demo.photos", "สั่งเปิดแล้ว รอ 20 วินาที VPN ไม่ขึ้น", Trouble.UNKNOWN, false);
+        Trouble.begin(c, Trouble.NO_ANSWER, "demo.photos", "again", Trouble.UNKNOWN, false);
         Assert.assertEquals("one thing that goes on is one incident", 1, Trouble.unsolved(c));
-        Trouble.end(c, Trouble.NO_ANSWER, "", Trouble.ASK);
+        Trouble.end(c, Trouble.NO_ANSWER, began - 1, "", Trouble.LIKELY);
+        Assert.assertEquals("another incident's end does not end this one", 1, Trouble.unsolved(c));
+        Trouble.end(c, Trouble.NO_ANSWER, began, "", Trouble.ASK);
         Assert.assertNull("not known before it is answered", Trouble.helped(Trouble.groups(c).get(Trouble.NO_ANSWER)));
         draw(TroubleActivity.class, null, "9-problems-ask");
         long which = Trouble.asked(Trouble.groups(c).get(Trouble.NO_ANSWER)).optLong("start");
@@ -109,10 +111,14 @@ public class PagesTest {
         Assert.assertNull("an answer about another time changes nothing", Trouble.helped(Trouble.groups(c).get(Trouble.NO_ANSWER)));
         Trouble.answered(c, Trouble.NO_ANSWER, which, Trouble.FIXES[1]);
         Assert.assertEquals(Trouble.FIXES[1] + " (1 ครั้ง)", Trouble.helped(Trouble.groups(c).get(Trouble.NO_ANSWER)));
-        Trouble.begin(c, Trouble.NO_ANSWER, "Drive", "สั่งเปิดแล้ว รอ 20 วินาที VPN ไม่ขึ้น", Trouble.UNKNOWN, false);
+        Trouble.begin(c, Trouble.NO_ANSWER, "demo.drive", "สั่งเปิดแล้ว รอ 20 วินาที VPN ไม่ขึ้น", Trouble.UNKNOWN, false);
         Assert.assertTrue(Trouble.pattern(Trouble.groups(c).get(Trouble.HELD)).contains("4 จาก 4"));
         Assert.assertNull("two are no pattern", Trouble.pattern(Trouble.groups(c).get(Trouble.NO_ANSWER)));
+        Core.prefs(c).edit().putString("log", Core.prefs(c).getString("log", "") + "30/12 10:00:00  สั่งเปิด: Old Secret อยู่บนจอ\n").commit();
+        shadowOf(c.getPackageManager()).removePackage("demo.photos"); // since uninstalled
         String report = Trouble.report(c, true);
+        Assert.assertFalse("also not one that is gone, or from an old line", report.contains("gone.app") || report.contains("demo.") || report.contains("Old Secret"));
+        Assert.assertTrue(Core.log(c).contains("สั่งเปิด: Photos อยู่บนจอ") && !Core.log(c).matches("(?s).*[\\uE000-\\uE002].*"));
         Assert.assertFalse("no app is named", report.contains("Photos") || report.contains("Drive"));
         Assert.assertTrue(report.contains("[แอปที่เปิด VPN]") && Trouble.report(c, false).contains("Photos"));
         draw(ReportActivity.class, null, "9-report");
