@@ -12,12 +12,14 @@ final class Rule {
     static final int UP = 1, UP_NOT_OURS = 2, DOWN = 3, DOWN_NOT_OURS = 4, NO_ANSWER = 5, NOT_CLOSED = 6;
 
     static final long ANSWER_MS = 20000, CLOSE_MS = 10000, LATE_MS = 120000, REST_MS = 3000;
+    /** Tailscale takes its tunnel down and up again by itself, for one right after connecting. Up again this soon is the same tunnel. */
+    static final long BLINK_MS = 10000;
 
     boolean ours, stuck;
     int sent = NONE, event;
     long sentAt, took;
     private boolean up, started, asked, closeFailed;
-    private long downAt = Long.MIN_VALUE / 2, lateUntil = Long.MIN_VALUE / 2;
+    private long downAt = Long.MIN_VALUE / 2, lateUntil = Long.MIN_VALUE / 2, blinkUntil = Long.MIN_VALUE / 2;
 
     /** Goes on from what was kept when the service last ran. */
     Rule(boolean ours, boolean stuck, int due, long now) {
@@ -53,12 +55,15 @@ final class Rule {
             took = now - sentAt;
             if (up) {
                 // Ours if we asked and it is not the person doing it by hand in the Tailscale app, even if it came late.
-                ours = ours && !tailscaleInFront && (sent == CONNECT || now < lateUntil);
+                ours = ours && !tailscaleInFront && (sent == CONNECT || now < lateUntil || now < blinkUntil);
                 event = ours ? UP : UP_NOT_OURS;
                 stuck = false;
             } else {
                 event = sent == DISCONNECT ? DOWN : DOWN_NOT_OURS;
-                ours = false;
+                // Not our doing: ours a little longer, in case it only blinks.
+                ours = ours && sent != DISCONNECT && !tailscaleInFront;
+                blinkUntil = ours ? now + BLINK_MS : now;
+                lateUntil = now;
                 downAt = now;
             }
             sent = NONE;
@@ -75,7 +80,7 @@ final class Rule {
             event = NOT_CLOSED;
         }
         // Once the person is in the Tailscale app, what comes up next is theirs.
-        if (!up && ours && (tailscaleInFront || sent == NONE && now >= lateUntil)) ours = false;
+        if (!up && ours && (tailscaleInFront || sent == NONE && now >= lateUntil && now >= blinkUntil)) ours = false;
 
         if (!want) asked = false;
         else closeFailed = false;

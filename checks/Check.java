@@ -56,6 +56,17 @@ public class Check {
         fresh(); up = true; pass(1000, false, false); pass(1000, true, false); pass(60000, false, false);
         must(connects == 0 && disconnects == 0, "a tunnel that was already up is used and never closed");
 
+        fresh(); pass(500, true, false); up = true; pass(500, true, false); up = false; pass(500, true, false); up = true; pass(20000, true, false);
+        must(r.ours && connects == 1, "the tunnel blinks right after connecting (30/12 13:54:58): still ours");
+        pass(500, false, false);
+        must(disconnects == 1, "and is closed on leaving");
+        up = false; pass(1000, false, false); up = true; pass(60000, false, false);
+        must(!r.ours && disconnects == 1, "opened by hand after our close: the person's");
+        fresh(); pass(500, true, false); up = true; pass(500, true, false); up = false; pass(500, false, false); up = true; pass(500, false, false);
+        must(disconnects == 1, "blinks while the person leaves: closed when it is back");
+        fresh(); pass(500, true, false); up = true; pass(500, true, false); up = false; pass(15000, false, false); up = true; pass(60000, false, false);
+        must(disconnects == 0 && !r.ours, "up again much later: the person's");
+
         fresh(); pass(500, true, false); up = true; pass(500, true, false); up = false; pass(60000, true, false);
         must(connects == 1, "the person turned it off while in the app: not turned on again");
 
